@@ -1,10 +1,30 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/site";
+import { EXAMPLE_REPOS } from "@/lib/example-repos";
 
-/** Crawlable marketing surface only — release pages are unbounded (`/p/` and
- *  the github-swap `/:owner/:repo` rewrite) and stay out of the sitemap. */
+/** Well-known repos with multi-platform binary releases. Gives crawlers a few
+ *  github-swap release pages to discover; the full owner/repo space is unbounded. */
+const FEATURED_REPOS = [
+  { owner: "cli", repo: "cli" },
+  { owner: "BurntSushi", repo: "ripgrep" },
+  { owner: "sharkdp", repo: "bat" },
+  { owner: "junegunn", repo: "fzf" },
+  { owner: "jesseduffield", repo: "lazygit" },
+  { owner: "neovim", repo: "neovim" },
+  { owner: "ollama", repo: "ollama" },
+  { owner: "localsend", repo: "localsend" },
+] as const;
+
+/** Marketing pages plus a curated set of release pages (`/:owner/:repo`). */
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
+  const repoPages: MetadataRoute.Sitemap = [...EXAMPLE_REPOS, ...FEATURED_REPOS].map(
+    ({ owner, repo }) => ({
+      url: `${SITE_URL}/${owner}/${repo}`,
+      changeFrequency: "weekly",
+      priority: 0.6,
+    }),
+  );
   return [
     {
       url: SITE_URL,
@@ -22,5 +42,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${SITE_URL}/changelog`,
       changeFrequency: "monthly",
     },
+    ...repoPages,
   ];
 }

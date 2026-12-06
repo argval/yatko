@@ -3,6 +3,8 @@ import { ReleasePageBody } from "./release-page";
 import { getChecksums, getReadme, getRelease, getReleases, getRepoMeta } from "./backend";
 import { ReleaseError } from "./release-error";
 import { NotFoundCard } from "./not-found";
+import { JsonLd } from "@/components/json-ld";
+import { SITE_URL } from "@/lib/site";
 
 export function releasePageMetadata({
   owner,
@@ -19,11 +21,9 @@ export function releasePageMetadata({
   const description = version
     ? `Download ${owner}/${repo} ${version} on Yatko (yatko.app) — the right GitHub release asset for your OS and architecture.`
     : `Download the latest ${owner}/${repo} release on Yatko (yatko.app) — swap github.com for clean, platform-aware download links.`;
-  // Latest releases use the github.com → yatko.app path. Version pins stay
-  // under /p/ (no bare /:owner/:repo/:version rewrite).
-  const canonicalPath = version
-    ? `/p/${owner}/${repo}/${version}`
-    : `/${owner}/${repo}`;
+  // All releases of a repo share the github-swap canonical. Version pins live
+  // under /p/, which robots.txt blocks, so they must not name themselves.
+  const canonicalPath = `/${owner}/${repo}`;
   // opengraph-image.tsx sits on the [repo] segment (sibling of [[...version]]),
   // so Next won't auto-inject og:image into the page head — set it explicitly.
   // Use the github-swap path (rewritten to /p/.../opengraph-image) so the image
@@ -89,15 +89,31 @@ export async function renderReleasePage({
   const repoMetaPromise = getRepoMeta(owner, repo);
   const releasesPromise = getReleases(owner, repo);
   const checksumsPromise = getChecksums(result.data.assets);
+  const release = result.data;
   return (
-    <ReleasePageBody
-      owner={owner}
-      repo={repo}
-      release={result.data}
-      repoMetaPromise={repoMetaPromise}
-      readmePromise={readmePromise}
-      releasesPromise={releasesPromise}
-      checksumsPromise={checksumsPromise}
-    />
+    <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "SoftwareApplication",
+          name: repo,
+          alternateName: `${owner}/${repo}`,
+          url: `${SITE_URL}/${owner}/${repo}`,
+          softwareVersion: release.tag_name,
+          datePublished: release.published_at,
+          downloadUrl: `${SITE_URL}/dl/${owner}/${repo}`,
+          sameAs: `https://github.com/${owner}/${repo}`,
+        }}
+      />
+      <ReleasePageBody
+        owner={owner}
+        repo={repo}
+        release={release}
+        repoMetaPromise={repoMetaPromise}
+        readmePromise={readmePromise}
+        releasesPromise={releasesPromise}
+        checksumsPromise={checksumsPromise}
+      />
+    </>
   );
 }

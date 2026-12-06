@@ -1,5 +1,6 @@
 import { HomeSearchSection } from "./home-search-section";
 import { HomeHowItWorks } from "./home-how-it-works";
+import { HomeFaq } from "./home-faq";
 import { SITE_DOMAIN } from "@/lib/site";
 
 export default function Home() {
@@ -57,6 +58,8 @@ export default function Home() {
         </a>
 
         <HomeHowItWorks />
+
+        <HomeFaq />
       </div>
     </main>
   );

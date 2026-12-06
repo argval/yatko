@@ -1,0 +1,30 @@
+# Yatko
+
+> Yatko (yatko.app) gives any public GitHub repository a permanent download link. The link picks the right release file for each visitor's operating system and CPU architecture. Replace github.com with yatko.app in a repository URL to use it. No sign-up is needed.
+
+Downloads come straight from GitHub Releases. Yatko does not host files.
+
+## URL patterns
+
+- `https://yatko.app/{owner}/{repo}`: release landing page with a download button for the visitor's platform, other files, checksums, install commands and release notes. Same path as `github.com/{owner}/{repo}`.
+- `https://yatko.app/dl/{owner}/{repo}`: redirects straight to the best binary for the visitor's OS and architecture.
+- `https://yatko.app/api/link/{owner}/{repo}`: JSON with the resolved download URL, for scripts and CI.
+
+Query options for `/dl` and `/api/link`:
+- `?platform=` forces an OS (for example `windows`, `macos`, `linux`).
+- `?prefer=` picks a package type (`deb`, `rpm`, `appimage`, `msi`, `dmg`, ...).
+- `?libc=` picks a Linux C library (`musl`, `gnu`, `static`).
+
+## Examples
+
+- [Zed](https://yatko.app/zed-industries/zed)
+- [Godot](https://yatko.app/godotengine/godot)
+- [Logseq](https://yatko.app/logseq/logseq)
+- [Audacity](https://yatko.app/audacity/audacity)
+
+## More
+
+- [Homepage](https://yatko.app/)
+- [Changelog](https://yatko.app/changelog)
+- [Privacy](https://yatko.app/privacy)
+- [Source code](https://github.com/argval/yatko)

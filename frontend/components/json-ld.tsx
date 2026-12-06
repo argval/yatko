@@ -55,10 +55,16 @@ export function SiteJsonLd() {
     ],
   };
 
+  return <JsonLd data={jsonLd} />;
+}
+
+/** Renders schema.org structured data for search and answer engines.
+ *  Escapes `<` so repo-controlled strings cannot close the script tag. */
+export function JsonLd({ data }: { data: Record<string, unknown> }) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }}
     />
   );
 }

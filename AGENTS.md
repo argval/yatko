@@ -27,7 +27,7 @@
 - Vercel “Images Storage” is OCI container images for the Go backend (`runtime: container`), not Redis or GitHub avatars; the registry is capped at ~50 images and a full registry blocks deploys until unused tags are pruned.
 - Vercel BotID protects `/api/search` only; do not extend challenges to `/p/*` or `/dl/` — those URL-swap paths must succeed on the first request before any client challenge can run.
 - Frontend is TypeScript 7 with Next `experimental.useTypeScriptCli: true` (Next’s default JS compiler API is missing in TS 7).
-- Agent/answer-engine readiness: keep a plain-text contact email, an About link on the homepage, question-style headings with self-contained answers, and official profiles in `SAME_AS` (`frontend/lib/site.ts`, feeds Organization JSON-LD). About, Contact, and Terms use `ContentPage` (`frontend/components/content-page.tsx`); bump `CONTENT_UPDATED` when their copy or the homepage facts change (the guide has its own date).
+- Agent/answer-engine readiness: keep a plain-text contact email, an About link on the homepage, question-style headings with self-contained answers (homepage intro and each FAQ answer: 2 sentences max), and official profiles in `SAME_AS` (`frontend/lib/site.ts`, feeds Organization JSON-LD). About, Contact, and Terms use `ContentPage` (`frontend/components/content-page.tsx`); bump `CONTENT_UPDATED` when their copy or the homepage facts change (the guide has its own date).
 - Unknown backend routes return RFC 9457 `application/problem+json` (`backend/handlers/problem.go`); other handler errors keep the `{"error": ...}` shape.
 
 ## Cursor Cloud specific instructions

@@ -22,9 +22,8 @@ export default function Home() {
               The download button GitHub forgot to add.
             </p>
             <p className="text-sm sm:text-base text-muted leading-relaxed">
-              Yatko is a free download link for GitHub releases. Replace github.com with
-              yatko.app in any public repository URL, and each visitor gets the release file for
-              their OS (Windows, macOS, Linux) and CPU (x64 or ARM). No sign-up.{" "}
+              Yatko is a free download link for GitHub releases that picks the right file for
+              each visitor&apos;s OS and CPU.{" "}
               <Link
                 href="/about"
                 className="font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2"

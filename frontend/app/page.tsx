@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HomeSearchSection } from "./home-search-section";
 import { HomeHowItWorks } from "./home-how-it-works";
 import { HomeFaq } from "./home-faq";
@@ -21,8 +22,14 @@ export default function Home() {
               The download button GitHub forgot to add.
             </p>
             <p className="text-sm sm:text-base text-muted leading-relaxed">
-              Yatko turns any public GitHub repository into a clean download link that picks the
-              right release for each visitor&apos;s OS and architecture.
+              Yatko is a free download link for GitHub releases that picks the right file for
+              each visitor&apos;s OS and CPU.{" "}
+              <Link
+                href="/about"
+                className="font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                About Yatko
+              </Link>
             </p>
           </div>
         </div>

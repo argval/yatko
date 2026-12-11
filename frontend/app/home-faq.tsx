@@ -1,31 +1,41 @@
 import { JsonLd } from "@/components/json-ld";
+import { formatDate } from "@/components/content-page";
+import { CONTACT_EMAIL, CONTENT_UPDATED } from "@/lib/site";
 
 /** Short, direct answers. Answer engines quote these, and the same text feeds
  *  the FAQPage JSON-LD, so the visible copy and structured data never drift. */
 const FAQ = [
   {
     q: "What is Yatko?",
-    a: "Yatko gives any public GitHub repository a permanent download link. The link picks the right release file for each visitor's operating system and CPU architecture.",
+    a: "Yatko is a free service that gives any public GitHub repository a permanent download link. The link picks the right release file for each visitor's OS and CPU.",
   },
   {
     q: "How do I get a download link for a GitHub release?",
-    a: "Replace github.com with yatko.app in the repository URL. For example, github.com/zed-industries/zed becomes yatko.app/zed-industries/zed. No sign-up or setup is needed.",
+    a: "Replace github.com with yatko.app in the repository URL. For example, github.com/zed-industries/zed becomes yatko.app/zed-industries/zed.",
+  },
+  {
+    q: "How much does Yatko cost?",
+    a: `Yatko is free, as of ${formatDate(CONTENT_UPDATED)}. There is no paid plan or sign-up.`,
   },
   {
     q: "How does Yatko pick the right file?",
-    a: "Yatko reads the visitor's browser or client details to find the OS (Windows, macOS, Linux) and architecture (x64, ARM). Then it matches them against the file names in the latest GitHub release.",
+    a: "Yatko detects the visitor's OS and CPU from the browser and matches them to the files in the latest GitHub release. Command-line tools such as curl default to Linux x64.",
   },
   {
     q: "Can I link straight to the file?",
-    a: "Yes. yatko.app/dl/owner/repo redirects to the correct binary. Add ?platform= or ?prefer=deb, dmg, msi and so on to choose a specific build.",
+    a: "Yes, yatko.app/dl/owner/repo redirects straight to the right file. Add ?platform=, ?arch= or ?prefer=deb to force a build.",
   },
   {
     q: "Is there an API for scripts and CI?",
-    a: "Yes. yatko.app/api/link/owner/repo returns JSON with the resolved download URL.",
+    a: "Yes, yatko.app/api/link/owner/repo returns the download URL as JSON. It accepts the same options as the direct link.",
   },
   {
     q: "Does Yatko host the files?",
-    a: "No. Every download comes straight from GitHub Releases. Yatko only chooses the file and redirects to it.",
+    a: "No, every download comes straight from GitHub Releases. Yatko only picks the file and redirects to it.",
+  },
+  {
+    q: "How do I contact Yatko?",
+    a: `Email ${CONTACT_EMAIL}. For bugs, open an issue at github.com/argval/yatko.`,
   },
 ] as const;
 
@@ -45,13 +55,13 @@ export function HomeFaq() {
         }}
       />
       <h2 id="faq-heading" className="text-lg font-semibold tracking-tight text-center">
-        Questions
+        Frequently asked questions about Yatko
       </h2>
       <div className="rounded-xl border border-border bg-surface/60 divide-y divide-border">
         {FAQ.map(({ q, a }) => (
           <details key={q} className="group">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3 text-sm font-medium tracking-tight rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-              {q}
+              <h3>{q}</h3>
               <span
                 aria-hidden
                 className="text-muted transition-transform duration-150 group-open:rotate-45 motion-reduce:transition-none"

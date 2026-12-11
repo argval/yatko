@@ -62,6 +62,7 @@ func main() {
 	// raw socket address instead of Gin's default (trust X-Forwarded-For from
 	// anyone), which would let a client spoof its own rate-limit identity.
 	_ = r.SetTrustedProxies(nil)
+	r.NoRoute(handlers.NotFound)
 
 	// Frontend and backend are Vercel services sharing one origin, so only
 	// same-origin requests ever reach this API - no CORS policy needed.

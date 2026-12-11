@@ -1,5 +1,7 @@
 import {
-  GITHUB_REPO_URL,
+  CONTACT_EMAIL,
+  CONTENT_UPDATED,
+  SAME_AS,
   SITE_DESCRIPTION,
   SITE_DOMAIN,
   SITE_NAME,
@@ -22,7 +24,16 @@ export function SiteJsonLd() {
           "@type": "ImageObject",
           url: `${SITE_URL}/opengraph-image`,
         },
-        sameAs: [GITHUB_REPO_URL],
+        description: SITE_DESCRIPTION,
+        email: CONTACT_EMAIL,
+        sameAs: SAME_AS,
+        contactPoint: {
+          "@type": "ContactPoint",
+          contactType: "customer support",
+          email: CONTACT_EMAIL,
+          url: `${SITE_URL}/contact`,
+          availableLanguage: "en",
+        },
       },
       {
         "@type": "WebSite",
@@ -32,6 +43,7 @@ export function SiteJsonLd() {
         alternateName: [SITE_DOMAIN, "Yatko App"],
         description: SITE_DESCRIPTION,
         inLanguage: "en-US",
+        dateModified: CONTENT_UPDATED,
         publisher: { "@id": `${SITE_URL}/#organization` },
       },
       {
@@ -51,6 +63,7 @@ export function SiteJsonLd() {
         },
         author: { "@id": `${SITE_URL}/#organization` },
         isAccessibleForFree: true,
+        dateModified: CONTENT_UPDATED,
       },
     ],
   };

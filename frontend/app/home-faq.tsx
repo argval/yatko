@@ -7,35 +7,35 @@ import { CONTACT_EMAIL, CONTENT_UPDATED } from "@/lib/site";
 const FAQ = [
   {
     q: "What is Yatko?",
-    a: "Yatko (yatko.app) is a free service that gives any public GitHub repository a permanent download link. The link picks the right release file for each visitor's operating system (Windows, macOS or Linux) and CPU architecture (x64, ARM64, ARM or x86). For example, yatko.app/sharkdp/bat shows a Mac on Apple Silicon the ARM64 macOS build of bat and shows a Windows PC the Windows build. Maintainers put one Yatko link in a README or website instead of a release page with 15 or more files, and the link keeps working when a new version ships.",
+    a: "Yatko is a free service that gives any public GitHub repository a permanent download link. The link picks the right release file for each visitor's OS and CPU.",
   },
   {
     q: "How do I get a download link for a GitHub release?",
-    a: "Replace github.com with yatko.app in the repository URL. For example, github.com/zed-industries/zed becomes yatko.app/zed-industries/zed, which opens a download page for the latest Zed release with the right file already chosen. There is no sign-up, API key or setup, and it works for any public repository that publishes GitHub Releases. Repositories without releases still get a page with a source code ZIP link (yatko.app/code/owner/repo). Private repositories and other hosts, such as GitLab, are not supported.",
+    a: "Replace github.com with yatko.app in the repository URL. For example, github.com/zed-industries/zed becomes yatko.app/zed-industries/zed.",
   },
   {
     q: "How much does Yatko cost?",
-    a: `Yatko is free, as of ${formatDate(CONTENT_UPDATED)}. There is no paid plan, no account and no usage fee for download links, landing pages or the JSON API. A fair-use limit per IP address protects the service from abuse. The source code is open under the MIT License.`,
+    a: `Yatko is free, as of ${formatDate(CONTENT_UPDATED)}. There is no paid plan or sign-up.`,
   },
   {
     q: "How does Yatko pick the right file?",
-    a: "Yatko reads the visitor's browser details (User-Agent and client hints) to find the operating system and CPU architecture. Then it compares them with the file names and types in the latest GitHub release, and skips checksums, signatures and source archives. Command-line tools such as curl and wget, and CI runners, default to Linux x64 unless a platform is given.",
+    a: "Yatko detects the visitor's OS and CPU from the browser and matches them to the files in the latest GitHub release. Command-line tools such as curl default to Linux x64.",
   },
   {
     q: "Can I link straight to the file?",
-    a: "Yes. yatko.app/dl/owner/repo sends an HTTP 302 redirect straight to the correct release file, so the download starts at once. Add ?platform= (windows, macos, linux) and ?arch= (amd64, arm64) to force a target, ?prefer= (deb, rpm, appimage, msi, dmg and more) to choose a package type, or ?libc= (musl, gnu, static) for Linux builds. yatko.app/dl/owner/repo/v1.2.3 pins a release tag.",
+    a: "Yes, yatko.app/dl/owner/repo redirects straight to the right file. Add ?platform=, ?arch= or ?prefer=deb to force a build.",
   },
   {
     q: "Is there an API for scripts and CI?",
-    a: "Yes. yatko.app/api/link/owner/repo returns JSON with the chosen file's url, filename, size, platform, arch and version. It takes the same ?platform=, ?arch=, ?prefer= and ?libc= options as the /dl link. Unknown routes return an RFC 9457 problem+json error with a stable code, a docs link and a request id.",
+    a: "Yes, yatko.app/api/link/owner/repo returns the download URL as JSON. It accepts the same options as the direct link.",
   },
   {
     q: "Does Yatko host the files?",
-    a: "No. Every download comes straight from GitHub Releases. Yatko only chooses the file and redirects to it, so the file you get is the exact file the maintainer published on GitHub.",
+    a: "No, every download comes straight from GitHub Releases. Yatko only picks the file and redirects to it.",
   },
   {
     q: "How do I contact Yatko?",
-    a: `Email ${CONTACT_EMAIL}, or open an issue at github.com/argval/yatko for a wrong download or a bug. Yatko is an independent project by @argvalue and is not affiliated with GitHub.`,
+    a: `Email ${CONTACT_EMAIL}. For bugs, open an issue at github.com/argval/yatko.`,
   },
 ] as const;
 

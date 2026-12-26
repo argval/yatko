@@ -1,0 +1,111 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/argval/yatko/ratelimit"
+	"github.com/gin-gonic/gin"
+)
+
+const testSecret = "s3cret"
+
+// limitedRouter allows 2 requests per IP on / and 1 on /search.
+func limitedRouter(t *testing.T, secret string, window time.Duration) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	for _, k := range []string{"REDIS_URL", "KV_URL", "UPSTASH_REDIS_URL"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("INTERNAL_API_SECRET", secret)
+	l := ratelimit.New()
+	r := gin.New()
+	r.TrustedPlatform = "X-Forwarded-For"
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	r.GET("/", RateLimit(l, 2, window), ok)
+	r.GET("/search", RateLimitPrefixed(l, "search:", 1, window), ok)
+	return r
+}
+
+func send(r http.Handler, path, ip, secret, visitor string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for k, v := range map[string]string{"X-Forwarded-For": ip, "X-Yatko-Internal-Secret": secret, "X-Yatko-Client-IP": visitor} {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// Each visitor behind the frontend service gets a budget of their own, and it
+// is the same budget as when the visitor calls the backend directly.
+func TestInternalCallsCountPerVisitor(t *testing.T) {
+	r := limitedRouter(t, testSecret, time.Minute)
+	for _, visitor := range []string{"203.0.113.1", "203.0.113.2", "2001:db8::1"} {
+		if w := send(r, "/search", "10.0.0.1", testSecret, visitor); w.Code != http.StatusOK {
+			t.Fatalf("visitor %s = %d, want own budget", visitor, w.Code)
+		}
+	}
+	if w := send(r, "/search", "10.0.0.1", testSecret, "203.0.113.1"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("second search of one visitor = %d", w.Code)
+	}
+	if w := send(r, "/search", "203.0.113.2", "", ""); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("direct search did not share the visitor's budget: %d", w.Code)
+	}
+}
+
+// Without the right secret, the visitor header is ignored. This is also the
+// behaviour when the server has no secret, whatever the caller sends.
+func TestPublicCallersCannotChooseTheirIdentity(t *testing.T) {
+	for name, tc := range map[string]struct{ configured, sent string }{
+		"no secret sent": {testSecret, ""}, "wrong secret": {testSecret, "guess"},
+		"not configured": {"", ""}, "not configured, secret sent": {"", testSecret},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := limitedRouter(t, tc.configured, time.Minute)
+			send(r, "/search", "198.51.100.7", tc.sent, "203.0.113.1")
+			if w := send(r, "/search", "198.51.100.7", tc.sent, "203.0.113.2"); w.Code != http.StatusTooManyRequests {
+				t.Fatalf("spoofed visitor got a new budget: %d", w.Code)
+			}
+			for range 2 {
+				send(r, "/", "198.51.100.7", tc.sent, "")
+			}
+			if w := send(r, "/", "198.51.100.7", tc.sent, ""); w.Code != http.StatusTooManyRequests {
+				t.Fatalf("public caller got the internal budget: %d", w.Code)
+			}
+		})
+	}
+}
+
+// Page renders have no visitor IP and share one larger budget. Search has no
+// such budget, and a malformed visitor IP counts as missing.
+func TestInternalCallsWithoutVisitorShareLargerBudget(t *testing.T) {
+	r := limitedRouter(t, testSecret, time.Minute)
+	for i := range internalLimit {
+		if w := send(r, "/", "10.0.0."+strconv.Itoa(i%250), testSecret, ""); w.Code != http.StatusOK {
+			t.Fatalf("page render %d = %d", i+1, w.Code)
+		}
+	}
+	if w := send(r, "/", "10.0.0.1", testSecret, "not-an-ip"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("render over the shared budget = %d", w.Code)
+	}
+	send(r, "/search", "10.0.0.1", testSecret, "")
+	if w := send(r, "/search", "10.0.0.1", testSecret, ""); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("search without a visitor got a larger budget: %d", w.Code)
+	}
+}
+
+// A client told to retry after 0 seconds retries at once and is blocked again.
+func TestRetryAfterIsNeverZero(t *testing.T) {
+	r := limitedRouter(t, "", 900*time.Millisecond)
+	send(r, "/search", "198.51.100.7", "", "")
+	w := send(r, "/search", "198.51.100.7", "", "")
+	if got := w.Header().Get("Retry-After"); w.Code != http.StatusTooManyRequests || got != "1" {
+		t.Fatalf("status %d, Retry-After %q; want 429 and 1", w.Code, got)
+	}
+}

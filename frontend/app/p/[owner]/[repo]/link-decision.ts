@@ -82,15 +82,15 @@ export function releasePickKey(platform: Platform, arch: Arch): string {
 
 /**
  * Sync lookup against the release-page picks table.
- * Returns null when the table is present but has no auto-select for this visitor.
+ * Returns undefined when the table does not cover this target, so the page asks
+ * /api/link, and null when the table says that nothing fits.
  */
 export function pickFromReleaseTable(
-  picks: Record<string, LinkPick> | undefined,
+  picks: Record<string, LinkPick | null> | undefined,
   platform: Platform,
   arch: Arch,
 ): LinkPick | null | undefined {
-  if (!picks) return undefined;
-  return picks[releasePickKey(platform, arch)] ?? null;
+  return picks?.[releasePickKey(platform, arch)];
 }
 
 export function parseLinkPick(body: unknown): LinkPick | null {

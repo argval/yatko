@@ -29,7 +29,7 @@ export function DownloadSection({
   owner: string;
   repo: string;
   assets: Asset[];
-  picks?: Record<string, LinkPick>;
+  picks?: Record<string, LinkPick | null>;
   tagName: string;
   /** This release on GitHub. */
   githubUrl: string;

@@ -2,15 +2,15 @@
   "platforms": {
     "windows": {
       "aliases": ["windows", "win32", "win64", "win-", "win"],
-      "extensions": [".exe", ".msi", ".msix", ".appx", ".zip", ".tar", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"]
+      "extensions": [".exe", ".msi", ".msix", ".appx", ".zip", ".tar.gz", ".tgz", ".tar", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"]
     },
     "macos": {
       "aliases": ["macos", "darwin", "osx", "mac-", "mac"],
-      "extensions": [".dmg", ".pkg", ".zip", ".tar.gz", ".tgz", ".gz", ".tar", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"]
+      "extensions": [".dmg", ".pkg", ".zip", ".tar.gz", ".tgz", ".gz", ".tar", ".tar.bz2", ".tbz2", ".tbz", ".bz2", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"]
     },
     "linux": {
       "aliases": ["linux", "ubuntu", "debian", "fedora", "appimage"],
-      "extensions": [".appimage", ".deb", ".rpm", ".flatpak", ".snap", ".apk", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".gz", ".zip", ".tar", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"]
+      "extensions": [".appimage", ".deb", ".rpm", ".flatpak", ".snap", ".apk", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".gz", ".zip", ".tar", ".tar.bz2", ".tbz2", ".tbz", ".bz2", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"]
     },
     "android": {
       "aliases": ["android", "androideabi"],
@@ -68,6 +68,10 @@
     "tar.xz": { "kind": "archive" },
     "tgz": { "kind": "archive" },
     "txz": { "kind": "archive" },
+    "tar.bz2": { "kind": "archive" },
+    "tbz2": { "kind": "archive" },
+    "tbz": { "kind": "archive" },
+    "bz2": { "kind": "archive" },
     "tar.zst": { "kind": "archive" },
     "tzst": { "kind": "archive" },
     "xz": { "kind": "archive" },
@@ -78,8 +82,10 @@
     "app-image": "appimage",
     "tgz": "tar.gz",
     "txz": "tar.xz",
+    "tbz2": "tar.bz2",
+    "tbz": "tar.bz2",
     "tzst": "tar.zst"
   },
-  "linuxRpmExtensions": [".appimage", ".rpm", ".deb", ".flatpak", ".snap", ".apk", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".gz", ".zip", ".tar", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"],
+  "linuxRpmExtensions": [".appimage", ".rpm", ".deb", ".flatpak", ".snap", ".apk", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".gz", ".zip", ".tar", ".tar.bz2", ".tbz2", ".tbz", ".bz2", ".tar.zst", ".tzst", ".xz", ".zst", ".7z", ".jar"],
   "unsupportedPlatforms": ["freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "illumos", "haiku"]
 }

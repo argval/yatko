@@ -301,7 +301,7 @@ func withObservedTargets(a FileAttrs, targets []github.ArtifactTarget) FileAttrs
 // Yaak_x64.app.tar.gz).
 func appBundle(name string) bool {
 	n := strings.ToLower(name)
-	for _, ext := range []string{".app.zip", ".app.tar.gz", ".app.tgz", ".app.tar.xz"} {
+	for _, ext := range []string{".app.zip", ".app.tar.gz", ".app.tgz", ".app.tar.xz", ".app.tar.bz2", ".app.tbz"} {
 		if strings.HasSuffix(n, ext) {
 			return true
 		}

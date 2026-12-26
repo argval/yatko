@@ -925,6 +925,80 @@
         "tool-linux-amd64-source.tar.gz"
       ],
       "expected": null
+    },
+    {
+      "name": "bz2-binary-linux",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "restic_0.19.1_linux_amd64.bz2",
+        "restic_0.19.1_linux_arm64.bz2",
+        "restic_0.19.1_windows_amd64.zip",
+        "restic-0.19.1.tar.gz"
+      ],
+      "expected": "restic_0.19.1_linux_amd64.bz2"
+    },
+    {
+      "name": "tar-bz2-macos",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "goose-aarch64-apple-darwin.tar.bz2",
+        "goose-x86_64-apple-darwin.tar.bz2",
+        "goose-x86_64-unknown-linux-gnu.tar.bz2"
+      ],
+      "expected": "goose-aarch64-apple-darwin.tar.bz2"
+    },
+    {
+      "name": "tbz-linux",
+      "platform": "linux",
+      "arch": "arm64",
+      "assets": [
+        "tool-linux-arm64.tbz",
+        "tool-linux-amd64.tbz"
+      ],
+      "expected": "tool-linux-arm64.tbz"
+    },
+    {
+      "name": "tbz2-below-tar-gz",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-linux-amd64.tbz2",
+        "tool-linux-amd64.tar.gz"
+      ],
+      "expected": "tool-linux-amd64.tar.gz"
+    },
+    {
+      "name": "bz2-source-is-not-a-download",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-1.0.tar.bz2",
+        "tool-1.0-src.tar.bz2"
+      ],
+      "expected": null
+    },
+    {
+      "name": "windows-tar-gz",
+      "platform": "windows",
+      "arch": "amd64",
+      "assets": [
+        "listmonk_6.2.0_windows_amd64.tar.gz",
+        "listmonk_6.2.0_windows_arm64.tar.gz",
+        "listmonk_6.2.0_linux_amd64.tar.gz"
+      ],
+      "expected": "listmonk_6.2.0_windows_amd64.tar.gz"
+    },
+    {
+      "name": "windows-tar-gz-below-zip",
+      "platform": "windows",
+      "arch": "amd64",
+      "assets": [
+        "tool-windows-amd64.tar.gz",
+        "tool-windows-amd64.zip"
+      ],
+      "expected": "tool-windows-amd64.zip"
     }
   ]
 }

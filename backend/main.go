@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strconv"
 	"time"
@@ -47,6 +48,28 @@ func main() {
 		redirectHandler.Primary = &jev.Primary{Client: jc, Cache: redisCache}
 		log.Printf("jev primary decider enabled model=%s", jc.ModelName())
 	}
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	log.Printf("yatko backend starting on :%s", port)
+	if err := newServer(":"+port, newRouter(ghClient, redisCache, limiter, redirectHandler)).ListenAndServe(); err != nil {
+		log.Fatalf("server failed: %v", err)
+	}
+}
+
+// newServer bounds slow and idle connections. It sets no WriteTimeout, because
+// a cold /dl may need many seconds before it can answer.
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+}
+
+// newRouter wires every route. Gin runs in release mode unless GIN_MODE is set.
+func newRouter(ghClient *github.Client, redisCache *cache.Cache, limiter *ratelimit.Limiter, redirectHandler *handlers.RedirectHandler) *gin.Engine {
+	if os.Getenv(gin.EnvGinMode) == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 	pageHandler := handlers.NewPageHandler(redirectHandler, ghClient, redisCache)
 	linkHandler := handlers.NewLinkHandler(redirectHandler)
 	releasesHandler := handlers.NewReleasesHandler(ghClient, redisCache)
@@ -88,13 +111,15 @@ func main() {
 	// probes (which hit it frequently from an internal IP) are never throttled.
 	limited := r.Group("/")
 	limited.Use(middleware.RateLimit(limiter, rateLimitRPM, time.Minute))
+	// *version is a catch-all because tags may contain "/" (kustomize/v5.8.3) and
+	// gin matches the decoded path. An empty version means the latest release.
 	limited.GET("/dl/:owner/:repo", redirectHandler.Handle)
-	limited.GET("/dl/:owner/:repo/:version", redirectHandler.HandleVersioned)
+	limited.GET("/dl/:owner/:repo/*version", redirectHandler.HandleVersioned)
 	limited.GET("/code/:owner/:repo", handlers.HandleCode)
 	limited.GET("/api/release/:owner/:repo", pageHandler.Handle)
 	limited.GET("/api/link/:owner/:repo", linkHandler.Handle)
-	limited.GET("/api/link/:owner/:repo/:version", linkHandler.HandleVersioned)
-	limited.GET("/api/release/:owner/:repo/:version", pageHandler.HandleVersioned)
+	limited.GET("/api/link/:owner/:repo/*version", linkHandler.HandleVersioned)
+	limited.GET("/api/release/:owner/:repo/*version", pageHandler.HandleVersioned)
 	limited.GET("/api/repo/:owner/:repo", pageHandler.HandleRepoMeta)
 	limited.GET("/api/readme/:owner/:repo", pageHandler.HandleREADME)
 	limited.GET("/api/releases/:owner/:repo", releasesHandler.Handle)
@@ -119,13 +144,5 @@ func main() {
 		})
 	})
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-
-	log.Printf("yatko backend starting on :%s", port)
-	if err := r.Run(":" + port); err != nil {
-		log.Fatalf("server failed: %v", err)
-	}
+	return r
 }

@@ -28,9 +28,6 @@ import (
 const promptVersion = "hybrid-v7"
 
 const (
-	// NoCompatibleOption names "no file fits" in logs and tests; code decides
-	// it from fit tiers, so it is never a Choice option.
-	NoCompatibleOption = NoneOption
 	// InsufficientOption: several files run, but the facts cannot tell which one.
 	InsufficientOption = "not enough information"
 	// maxCandidates bounds one decision. Above it Decide errors and the rule
@@ -122,7 +119,7 @@ func describeFile(a github.Asset) fileInput {
 	if f.Role != "unknown" {
 		in.Role = f.Role
 	}
-	if observedArtifact(a.Artifact) || a.ArchivePlatform != "" {
+	if observedArtifact(a.Artifact) {
 		in.TargetSource = "file contents or publisher manifest"
 	}
 	for _, t := range f.Targets {

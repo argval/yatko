@@ -499,11 +499,7 @@ func reasonsFor(c scored, platform Platform, arch Arch, tied bool) []string {
 		reasons = append(reasons, "CPU compatibility has not been established")
 	}
 	if c.platformHit {
-		if c.asset.ArchivePlatform == string(platform) {
-			reasons = append(reasons, "ZIP contains a "+string(platform)+" app bundle")
-		} else {
-			reasons = append(reasons, "platform token matches "+string(platform))
-		}
+		reasons = append(reasons, "platform token matches "+string(platform))
 	}
 	for _, clue := range c.facts.Evidence {
 		if strings.Contains(clue, ": ") {

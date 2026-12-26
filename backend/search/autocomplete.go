@@ -17,7 +17,10 @@ package search
 
 import (
 	"context"
+	"errors"
+	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -65,26 +68,42 @@ func NewAutocomplete(gh *github.Client, c *cache.Cache) *Autocomplete {
 	return &Autocomplete{gh: gh, cache: c}
 }
 
+// partialError carries usable results from a lookup in which one GitHub call
+// failed. As an error it keeps them out of the cache; Suggest still shows them.
+type partialError struct {
+	items []github.SearchRepo
+	err   error
+}
+
+func (e *partialError) Error() string { return "partial search result: " + e.err.Error() }
+func (e *partialError) Unwrap() error { return e.err }
+
 // Suggest returns repos matching q. Results are cached by the normalized key.
-// Slug queries also ensure the exact repo via GetRepo.
+// Slug queries also ensure the exact repo via GetRepo, inside the cached fetch.
 func (a *Autocomplete) Suggest(ctx context.Context, q string) ([]github.SearchRepo, error) {
 	key := cache.SearchKey(q)
 	kind, owner, repo := Classify(q)
 
 	items, err := cache.FetchCachedWithTTL(ctx, a.cache, key, cache.SearchSoftTTL, func(ctx context.Context, etag string) ([]github.SearchRepo, string, bool, error) {
 		if kind == KindSlug {
-			return a.gh.SearchRepositories(ctx, SlugAPIQuery(owner, repo), etag)
+			found, newETag, notModified, err := a.gh.SearchRepositories(ctx, SlugAPIQuery(owner, repo), etag)
+			if err != nil || notModified || hasRepo(found, owner, repo) {
+				return found, newETag, notModified, err
+			}
+			// Search omitted the repo, so its ETag cannot tell when the repo changes.
+			found, err = a.addExactRepo(ctx, found, owner, repo)
+			return found, "", false, err
 		}
 		// Bare dual-fetch has no single ETag; store without conditional refresh.
 		merged, err := a.searchBare(ctx, q)
 		return merged, "", false, err
 	})
-	if err != nil {
+	var partial *partialError
+	if errors.As(err, &partial) {
+		log.Printf("search: %q: %v", q, err)
+		items = partial.items
+	} else if err != nil {
 		return nil, err
-	}
-
-	if kind == KindSlug {
-		items = a.ensureExactRepo(ctx, items, owner, repo)
 	}
 	return trimSuggestions(RankSuggestions(items, q)), nil
 }
@@ -122,10 +141,10 @@ func (a *Autocomplete) searchBare(ctx context.Context, q string) ([]github.Searc
 		return nil, ownedErr
 	}
 	if ownedErr != nil {
-		return named, nil
+		return nil, &partialError{named, ownedErr}
 	}
 	if namedErr != nil {
-		return owned, nil
+		return nil, &partialError{owned, namedErr}
 	}
 	return mergeDedup(owned, named), nil
 }
@@ -158,16 +177,25 @@ func trimSuggestions(items []github.SearchRepo) []github.SearchRepo {
 	return items[:maxSuggestions]
 }
 
-// ensureExactRepo prepends GET /repos/{owner}/{repo} when Search omitted it.
-func (a *Autocomplete) ensureExactRepo(ctx context.Context, items []github.SearchRepo, owner, repo string) []github.SearchRepo {
-	for _, it := range items {
-		if strings.EqualFold(it.Owner, owner) && strings.EqualFold(it.Repo, repo) {
-			return items
-		}
-	}
+func hasRepo(items []github.SearchRepo, owner, repo string) bool {
+	return slices.ContainsFunc(items, func(it github.SearchRepo) bool {
+		return strings.EqualFold(it.Owner, owner) && strings.EqualFold(it.Repo, repo)
+	})
+}
+
+// addExactRepo prepends GET /repos/{owner}/{repo}. A missing or archived repo
+// adds nothing; any other failure makes the result partial.
+func (a *Autocomplete) addExactRepo(ctx context.Context, items []github.SearchRepo, owner, repo string) ([]github.SearchRepo, error) {
 	r, _, _, err := a.gh.GetRepo(ctx, owner, repo, "")
-	if err != nil || r == nil || r.Archived || r.Owner.Login == "" || r.Name == "" {
-		return items
+	var apiErr *github.APIError
+	if errors.As(err, &apiErr) && apiErr.NotFound() {
+		return items, nil
+	}
+	if err != nil {
+		return nil, &partialError{items, err}
+	}
+	if r.Archived || r.Owner.Login == "" || r.Name == "" {
+		return items, nil
 	}
 	exact := github.SearchRepo{
 		Owner:       r.Owner.Login,
@@ -176,7 +204,7 @@ func (a *Autocomplete) ensureExactRepo(ctx context.Context, items []github.Searc
 		Stars:       r.Stars,
 		AvatarURL:   r.Owner.AvatarURL,
 	}
-	return append([]github.SearchRepo{exact}, items...)
+	return append([]github.SearchRepo{exact}, items...), nil
 }
 
 func splitSlug(q string) (owner, repo string, ok bool) {

@@ -155,7 +155,7 @@ func repoKey(owner, repo string) string {
 // Bump the version prefix when search query / ranking semantics change so
 // stale entries (e.g. empty hits from a bad query shape) are not reused.
 func SearchKey(query string) string {
-	return fmt.Sprintf("search:v8:%s", query)
+	return fmt.Sprintf("search:v9:%s", query)
 }
 
 // entry is what's actually persisted in Redis: the value, the ETag GitHub

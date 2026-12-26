@@ -152,7 +152,7 @@ const (
 
 func NewClient() *Client {
 	c := &Client{
-		httpClient:      &http.Client{Timeout: 10 * time.Second},
+		httpClient:      &http.Client{Timeout: 10 * time.Second, Transport: http.DefaultTransport},
 		token:           os.Getenv("GITHUB_TOKEN"),
 		backupToken:     os.Getenv("GITHUB_BACKUP_TOKEN"),
 		remaining:       -1,

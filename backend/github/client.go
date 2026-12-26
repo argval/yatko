@@ -157,8 +157,16 @@ const (
 )
 
 func NewClient() *Client {
+	transport := http.DefaultTransport
+	// Keep more idle keep-alive connections to api.github.com than Go's
+	// default of 2 per host so concurrent searches and release lookups reuse TLS.
+	if t, ok := transport.(*http.Transport); ok {
+		cloned := t.Clone()
+		cloned.MaxIdleConnsPerHost = 32
+		transport = cloned
+	}
 	c := &Client{
-		httpClient:      &http.Client{Timeout: 10 * time.Second, Transport: http.DefaultTransport},
+		httpClient:      &http.Client{Timeout: 10 * time.Second, Transport: transport},
 		token:           os.Getenv("GITHUB_TOKEN"),
 		backupToken:     os.Getenv("GITHUB_BACKUP_TOKEN"),
 		remaining:       -1,
@@ -519,7 +527,7 @@ type githubSearchResponse struct {
 	} `json:"items"`
 }
 
-const searchPerPage = 8
+const searchPerPage = 20
 
 // SearchRepositories searches public repos by name/keyword. Results are sorted
 // by stars (desc) for autocomplete. GitHub's Search API has its own (much

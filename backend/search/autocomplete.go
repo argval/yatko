@@ -87,13 +87,7 @@ func (a *Autocomplete) Suggest(ctx context.Context, q string) ([]github.SearchRe
 
 	items, err := cache.FetchCachedWithTTL(ctx, a.cache, key, cache.SearchSoftTTL, func(ctx context.Context, etag string) ([]github.SearchRepo, string, bool, error) {
 		if kind == KindSlug {
-			found, newETag, notModified, err := a.searchOwned(ctx, SlugAPIQuery(owner, repo), etag)
-			if err != nil || notModified || hasRepo(found, owner, repo) {
-				return found, newETag, notModified, err
-			}
-			// Search omitted the repo, so its ETag cannot tell when the repo changes.
-			found, err = a.addExactRepo(ctx, found, owner, repo)
-			return found, "", false, err
+			return a.searchSlug(ctx, owner, repo, etag)
 		}
 		// Bare dual-fetch has no single ETag; store without conditional refresh.
 		merged, err := a.searchBare(ctx, q)
@@ -198,6 +192,72 @@ func hasRepo(items []github.SearchRepo, owner, repo string) bool {
 	})
 }
 
+// searchSlug fetches an owner/repo slug. Cold lookups run search and GetRepo in
+// parallel to avoid two sequential round-trips; conditional refreshes check the
+// search ETag first so 304 Not Modified remains a single free call.
+func (a *Autocomplete) searchSlug(ctx context.Context, owner, repo, etag string) ([]github.SearchRepo, string, bool, error) {
+	query := SlugAPIQuery(owner, repo)
+	if etag != "" {
+		found, newETag, notModified, err := a.searchOwned(ctx, query, etag)
+		if err != nil || notModified || hasRepo(found, owner, repo) {
+			return found, newETag, notModified, err
+		}
+		found, err = a.addExactRepo(ctx, found, owner, repo)
+		return found, "", false, err
+	}
+
+	var (
+		wg        sync.WaitGroup
+		found     []github.SearchRepo
+		newETag   string
+		searchErr error
+		exact     *github.Repo
+		repoErr   error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		found, newETag, _, searchErr = a.searchOwned(ctx, query, "")
+	}()
+	go func() {
+		defer wg.Done()
+		exact, _, _, repoErr = a.gh.GetRepo(ctx, owner, repo, "")
+	}()
+	wg.Wait()
+
+	if searchErr != nil {
+		if repoErr == nil && exact != nil && !exact.Archived && exact.Owner.Login != "" && exact.Name != "" {
+			return nil, "", false, &partialError{[]github.SearchRepo{repoToSearch(exact)}, searchErr}
+		}
+		return nil, "", false, searchErr
+	}
+	if hasRepo(found, owner, repo) {
+		return found, newETag, false, nil
+	}
+	if repoErr != nil {
+		var apiErr *github.APIError
+		if errors.As(repoErr, &apiErr) && apiErr.NotFound() {
+			return found, "", false, nil
+		}
+		return nil, "", false, &partialError{found, repoErr}
+	}
+	if exact == nil || exact.Archived || exact.Owner.Login == "" || exact.Name == "" {
+		return found, "", false, nil
+	}
+	// Search omitted the repo, so its ETag cannot tell when the repo changes.
+	return append([]github.SearchRepo{repoToSearch(exact)}, found...), "", false, nil
+}
+
+func repoToSearch(r *github.Repo) github.SearchRepo {
+	return github.SearchRepo{
+		Owner:       r.Owner.Login,
+		Repo:        r.Name,
+		Description: r.Description,
+		Stars:       r.Stars,
+		AvatarURL:   r.Owner.AvatarURL,
+	}
+}
+
 // addExactRepo prepends GET /repos/{owner}/{repo}. A missing or archived repo
 // adds nothing; any other failure makes the result partial.
 func (a *Autocomplete) addExactRepo(ctx context.Context, items []github.SearchRepo, owner, repo string) ([]github.SearchRepo, error) {
@@ -212,14 +272,7 @@ func (a *Autocomplete) addExactRepo(ctx context.Context, items []github.SearchRe
 	if r.Archived || r.Owner.Login == "" || r.Name == "" {
 		return items, nil
 	}
-	exact := github.SearchRepo{
-		Owner:       r.Owner.Login,
-		Repo:        r.Name,
-		Description: r.Description,
-		Stars:       r.Stars,
-		AvatarURL:   r.Owner.AvatarURL,
-	}
-	return append([]github.SearchRepo{exact}, items...), nil
+	return append([]github.SearchRepo{repoToSearch(r)}, items...), nil
 }
 
 func splitSlug(q string) (owner, repo string, ok bool) {

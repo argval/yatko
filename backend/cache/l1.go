@@ -5,9 +5,13 @@ import (
 	"sync"
 )
 
-// l1MaxEntries caps the in-process cache so a burst of unique keys can't
-// unbounded-grow backend memory. Hot /dl release keys dominate.
+// l1MaxEntries caps the general in-process cache so large release/README
+// payloads can't unbounded-grow backend memory.
 const l1MaxEntries = 512
+
+// searchL1MaxEntries caps the dedicated in-process cache for small autocomplete
+// entries (~1-2 KB each) so hot searches aren't evicted by /dl traffic.
+const searchL1MaxEntries = 4096
 
 // l1Cache is a small process-local LRU of marshaled cache entries. It sits in
 // front of Redis so repeated hits (especially /dl) skip an Upstash round-trip.

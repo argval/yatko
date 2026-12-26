@@ -85,38 +85,91 @@ func firstEnv(keys ...string) string {
 	return ""
 }
 
+// Budget is one fixed-window limit checked by AllowAll.
+type Budget struct {
+	Key    string
+	Limit  int
+	Window time.Duration
+}
+
 // Allow reports whether a request identified by key is within limit for the
 // given fixed window, incrementing key's counter as a side effect.
 func (l *Limiter) Allow(ctx context.Context, key string, limit int, window time.Duration) (allowed bool, retryAfter time.Duration, err error) {
-	if l == nil {
+	return l.AllowAll(ctx, []Budget{{Key: key, Limit: limit, Window: window}})
+}
+
+// AllowAll checks and increments every budget in one Redis pipeline round-trip.
+// It returns allowed=false and the longest Retry-After when any budget is over
+// its limit, falling back to process-local windows when Redis is unset or down.
+func (l *Limiter) AllowAll(ctx context.Context, budgets []Budget) (allowed bool, retryAfter time.Duration, err error) {
+	if l == nil || len(budgets) == 0 {
 		return true, 0, nil
 	}
 	if l.client == nil || time.Now().UnixNano() < l.downUntil.Load() {
-		allowed, retryAfter := l.allowLocal(key, limit, window)
+		allowed, retryAfter := l.allowAllLocal(budgets)
 		return allowed, retryAfter, nil
 	}
 
-	rlKey := "ratelimit:" + key
 	pipe := l.client.Pipeline()
-	incr := pipe.Incr(ctx, rlKey)
-	pipe.ExpireNX(ctx, rlKey, window) // only takes effect on the first request in a window
+	incrs := make([]*redis.IntCmd, len(budgets))
+	rlKeys := make([]string, len(budgets))
+	for i, b := range budgets {
+		rlKey := "ratelimit:" + b.Key
+		rlKeys[i] = rlKey
+		incrs[i] = pipe.Incr(ctx, rlKey)
+		pipe.ExpireNX(ctx, rlKey, b.Window) // only takes effect on the first request in a window
+	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		if opErr := (*net.OpError)(nil); ctx.Err() == nil && errors.As(err, &opErr) {
 			l.downUntil.Store(time.Now().Add(redisPause).UnixNano())
 		}
 		fmt.Fprintf(os.Stderr, "warning: rate limit redis error, using local fallback: %v\n", err)
-		allowed, retryAfter := l.allowLocal(key, limit, window)
+		allowed, retryAfter := l.allowAllLocal(budgets)
 		return allowed, retryAfter, nil
 	}
 
-	if incr.Val() > int64(limit) {
-		ttl, err := l.client.TTL(ctx, rlKey).Result()
-		if err != nil || ttl < 0 {
-			ttl = window
+	var exceeded []int
+	for i, b := range budgets {
+		if incrs[i].Val() > int64(b.Limit) {
+			exceeded = append(exceeded, i)
 		}
-		return false, ttl, nil
 	}
-	return true, 0, nil
+	if len(exceeded) == 0 {
+		return true, 0, nil
+	}
+
+	ttlPipe := l.client.Pipeline()
+	ttls := make([]*redis.DurationCmd, len(exceeded))
+	for i, idx := range exceeded {
+		ttls[i] = ttlPipe.TTL(ctx, rlKeys[idx])
+	}
+	_, _ = ttlPipe.Exec(ctx)
+
+	var maxRetry time.Duration
+	for i, idx := range exceeded {
+		ttl, err := ttls[i].Result()
+		if err != nil || ttl < 0 {
+			ttl = budgets[idx].Window
+		}
+		if ttl > maxRetry {
+			maxRetry = ttl
+		}
+	}
+	return false, maxRetry, nil
+}
+
+func (l *Limiter) allowAllLocal(budgets []Budget) (allowed bool, retryAfter time.Duration) {
+	allowed = true
+	for _, b := range budgets {
+		ok, retry := l.allowLocal(b.Key, b.Limit, b.Window)
+		if !ok {
+			allowed = false
+			if retry > retryAfter {
+				retryAfter = retry
+			}
+		}
+	}
+	return allowed, retryAfter
 }
 
 func (l *Limiter) allowLocal(key string, limit int, window time.Duration) (allowed bool, retryAfter time.Duration) {

@@ -124,9 +124,14 @@ func newRouter(ghClient *github.Client, redisCache *cache.Cache, limiter *rateli
 	limited.GET("/api/repo/:owner/:repo", pageHandler.HandleRepoMeta)
 	limited.GET("/api/readme/:owner/:repo", pageHandler.HandleREADME)
 	limited.GET("/api/releases/:owner/:repo", releasesHandler.Handle)
-	// Prefixed key so this budget does not share the global per-IP counter.
-	limited.GET("/api/search",
-		middleware.RateLimitPrefixed(limiter, "search:", searchRateLimitRPM, time.Minute),
+
+	// Check both the global per-IP budget and the tighter search budget in one
+	// Redis pipeline round-trip instead of stacking two rate-limit middlewares.
+	r.GET("/api/search",
+		middleware.RateLimitAll(limiter,
+			middleware.Rule{Limit: rateLimitRPM, Window: time.Minute},
+			middleware.Rule{KeyPrefix: "search:", Limit: searchRateLimitRPM, Window: time.Minute},
+		),
 		searchHandler.Handle,
 	)
 

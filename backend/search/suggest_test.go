@@ -137,3 +137,27 @@ func TestSuggestReportsFailureWithNothingToShow(t *testing.T) {
 		t.Fatalf("items = %+v, want an error", items)
 	}
 }
+
+// Cold slug lookups run GitHub search and GetRepo in parallel rather than
+// waiting sequentially, and still return the exact repo if search fails.
+func TestSuggestSlugRunsSearchAndGetRepoInParallel(t *testing.T) {
+	searchStarted := make(chan struct{}, 1)
+	repoStarted := make(chan struct{}, 1)
+	a := newFakeAutocomplete(t, func(r *http.Request) (int, string) {
+		if strings.HasPrefix(r.URL.Path, "/repos/") {
+			repoStarted <- struct{}{}
+			<-searchStarted
+			return http.StatusOK, `{"name":"bun","stargazers_count":80000,"owner":{"login":"oven-sh"}}`
+		}
+		searchStarted <- struct{}{}
+		<-repoStarted
+		return http.StatusServiceUnavailable, `{}`
+	})
+	items, err := a.Suggest(context.Background(), "oven-sh/bun")
+	if err != nil {
+		t.Fatalf("expected exact repo fallback when search fails, got err=%v", err)
+	}
+	if len(items) != 1 || items[0].Owner != "oven-sh" || items[0].Repo != "bun" {
+		t.Fatalf("items = %+v, want oven-sh/bun", items)
+	}
+}

@@ -158,4 +158,15 @@ describe("searchReducer", () => {
     expect(goTarget(initialSearch, "z")).toBeNull();
     expect(run({ type: "reopened" }).result).toEqual({ status: "idle", hint: true });
   });
+
+  test("instant local matches enter refining and can be opened immediately with Go", () => {
+    const refining = run({ type: "searching", query: "zed", instant: [zed] });
+    expect(refining.result).toEqual({ status: "refining", items: [zed] });
+    expect(goTarget(refining, "zed")).toBe(zed);
+    expect(searchReducer(refining, { type: "failed", message: "offline" }).result).toEqual({
+      status: "error",
+      items: [zed],
+      message: "offline",
+    });
+  });
 });

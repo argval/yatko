@@ -112,13 +112,19 @@ test("search forwards the visitor and passes a 429 with Retry-After through", as
     const res = await GET(new Request("https://yatko.app/api/search?q=zed", { headers: { "x-forwarded-for": "203.0.113.7" } }));
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("17");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const [target, init] = upstream.mock.calls[0]!;
     expect(String(target)).toBe(`${BACKEND_URL}/api/search?q=zed`);
     expect(init?.headers).toMatchObject({ "X-Yatko-Client-IP": "203.0.113.7", "X-Yatko-Internal-Secret": "s3cret" });
 
+    upstream.mockImplementationOnce((async () => Response.json({ items: [] })) as unknown as typeof fetch);
+    const ok = await GET(new Request("https://yatko.app/api/search?q=godot"));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("Cache-Control")).toBe("private, max-age=300");
+
     isBot = true;
     expect((await GET(new Request("https://yatko.app/api/search?q=zed"))).status).toBe(403);
-    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(2);
   } finally {
     upstream.mockRestore();
   }

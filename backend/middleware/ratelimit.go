@@ -28,32 +28,59 @@ const (
 	internalKey = "yatko.internal"
 )
 
+// Rule defines one per-client rate-limit bucket enforced by RateLimitAll.
+type Rule struct {
+	KeyPrefix string
+	Limit     int
+	Window    time.Duration
+}
+
 // RateLimit throttles requests per client IP to limit requests per window,
 // returning 429 with a Retry-After header once exceeded. Without a working
 // Redis the limiter counts in in-process windows (see ratelimit.Limiter.Allow).
 func RateLimit(l *ratelimit.Limiter, limit int, window time.Duration) gin.HandlerFunc {
-	return rateLimit(l, "", limit, window)
+	return RateLimitAll(l, Rule{Limit: limit, Window: window})
 }
 
 // RateLimitPrefixed is like RateLimit but namespaces the Redis key so a
 // tighter per-endpoint budget (e.g. /api/search) can coexist with the global
 // per-IP limit without sharing the same counter.
 func RateLimitPrefixed(l *ratelimit.Limiter, keyPrefix string, limit int, window time.Duration) gin.HandlerFunc {
-	return rateLimit(l, keyPrefix, limit, window)
+	return RateLimitAll(l, Rule{KeyPrefix: keyPrefix, Limit: limit, Window: window})
 }
 
-func rateLimit(l *ratelimit.Limiter, keyPrefix string, limit int, window time.Duration) gin.HandlerFunc {
+// RateLimitAll checks several rate-limit rules in one Redis round-trip while
+// applying the same internal-caller identity rules as RateLimit.
+func RateLimitAll(l *ratelimit.Limiter, rules ...Rule) gin.HandlerFunc {
 	secret := os.Getenv("INTERNAL_API_SECRET")
 	return func(ctx *gin.Context) {
-		client, limit := ctx.ClientIP(), limit
-		if isInternal(ctx, secret) {
-			if visitor, err := netip.ParseAddr(ctx.GetHeader(clientIPHeader)); err == nil {
-				client = visitor.Unmap().String()
-			} else if keyPrefix == "" {
-				client, limit = "internal", max(limit, internalLimit)
+		baseClient := ctx.ClientIP()
+		internal := isInternal(ctx, secret)
+		var visitor string
+		if internal {
+			if addr, err := netip.ParseAddr(ctx.GetHeader(clientIPHeader)); err == nil {
+				visitor = addr.Unmap().String()
 			}
 		}
-		allowed, retryAfter, err := l.Allow(ctx.Request.Context(), keyPrefix+client, limit, window)
+
+		budgets := make([]ratelimit.Budget, len(rules))
+		for i, r := range rules {
+			client, limit := baseClient, r.Limit
+			if internal {
+				if visitor != "" {
+					client = visitor
+				} else if r.KeyPrefix == "" {
+					client, limit = "internal", max(limit, internalLimit)
+				}
+			}
+			budgets[i] = ratelimit.Budget{
+				Key:    r.KeyPrefix + client,
+				Limit:  limit,
+				Window: r.Window,
+			}
+		}
+
+		allowed, retryAfter, err := l.AllowAll(ctx.Request.Context(), budgets)
 		if err != nil {
 			ctx.Next()
 			return

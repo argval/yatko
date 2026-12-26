@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isInstallScriptOneLiner, isUnsafeInstallCommand, lexPipeline } from "./install-shell-syntax";
+import { isInstallScriptOneLiner, lexPipeline } from "./install-shell-syntax";
 
 describe("lexPipeline", () => {
   test("splits pipes outside quotes and removes quotes", () => {
@@ -28,7 +28,7 @@ describe("lexPipeline", () => {
   });
 });
 
-describe("isInstallScriptOneLiner / isUnsafeInstallCommand", () => {
+describe("isInstallScriptOneLiner", () => {
   test("allows official fetch-and-run one-liners", () => {
     for (const ok of [
       "curl -fsSL https://x/install.sh | bash",
@@ -40,7 +40,6 @@ describe("isInstallScriptOneLiner / isUnsafeInstallCommand", () => {
       'powershell -ExecutionPolicy ByPass -c "irm https://x/install.ps1 | iex"',
     ]) {
       expect(isInstallScriptOneLiner(ok)).toBe(true);
-      expect(isUnsafeInstallCommand(ok)).toBe(false);
     }
   });
 
@@ -58,9 +57,7 @@ describe("isInstallScriptOneLiner / isUnsafeInstallCommand", () => {
       "brew install foo && rm -rf /",
     ]) {
       expect(isInstallScriptOneLiner(bad)).toBe(false);
-      expect(isUnsafeInstallCommand(bad)).toBe(true);
     }
-    expect(isUnsafeInstallCommand("brew install foo")).toBe(false);
   });
 });
 

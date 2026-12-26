@@ -26,11 +26,6 @@ function checksumAssetRank(name: string): number | undefined {
   return undefined;
 }
 
-/** True when an asset can plausibly publish SHA256 values. */
-export function isChecksumAssetName(name: string): boolean {
-  return checksumAssetRank(name) !== undefined;
-}
-
 /** SHA256 manifests first, then per-asset sidecars, then generic manifests. */
 export function findChecksumAssets(assets: Asset[]): Asset[] {
   return assets

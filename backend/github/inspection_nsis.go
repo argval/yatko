@@ -203,7 +203,7 @@ func inspectNSIS(f *remoteFile, m *ArtifactMetadata, off, size int64, headerSize
 		found, err := readPE(bytes.NewReader(content), &payload, file.name)
 		if err == nil && found && payload.Role == "application" && len(payload.Targets) == 1 && payload.Targets[0].Platform == "windows" {
 			m.Targets = payload.Targets
-			m.Evidence = append(m.Evidence, payload.Evidence...)
+			addEvidence(m, payload.Evidence...)
 			note(m, file.name, "nsis.payload", "PE executable")
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
+	"golang.org/x/sync/errgroup"
 )
 
 // Manifest bounds: cargo-dist manifests embed release notes; Electron update
@@ -21,7 +23,14 @@ const (
 	maxDistManifestBytes = 2 << 20
 	maxUpdateYAMLBytes   = 256 << 10
 	maxManifests         = 8
+	manifestDownloads    = 4   // manifests downloaded at the same time
+	maxYAMLDepth         = 32  // update files need about 4 levels
+	maxTripleBytes       = 128 // longer target triples are not real ones
 )
+
+// ErrManifestDownload marks a manifest that could not be downloaded this time.
+// Its facts are missing, so the result must not be kept as complete.
+var ErrManifestDownload = errors.New("manifest download failed")
 
 // electronUpdateFile matches electron-builder channel files: latest.yml
 // (Windows, any arch), latest-mac.yml (macOS, any arch), latest-linux.yml
@@ -33,8 +42,8 @@ var electronUpdateFile = regexp.MustCompile(`^(?:latest|beta|alpha)(-mac|-linux(
 // facts keyed by exact existing asset Name. Manifest entries only corroborate
 // assets already in the inventory: names must match exactly, and absolute
 // URLs must equal an asset's BrowserDownloadURL or REST asset URL. No URL is built or followed
-// beyond the manifest assets themselves. Errors (download or malformed) are
-// joined; facts from other manifests are still returned.
+// beyond the manifest assets themselves. Errors (ErrManifestDownload, malformed,
+// or refused) are joined; facts from other manifests are still returned.
 func (c *Client) ReleaseMetadata(ctx context.Context, assets []Asset) (map[string]ArtifactMetadata, error) {
 	inv := inventory{byName: map[string]bool{}, byURL: map[string]string{}}
 	for _, a := range assets {
@@ -47,30 +56,47 @@ func (c *Client) ReleaseMetadata(ctx context.Context, assets []Asset) (map[strin
 			}
 		}
 	}
-	out := map[string]ArtifactMetadata{}
-	var errs []error
-	read := 0
+	type manifest struct {
+		asset Asset
+		limit int64
+		parse func([]byte) (map[string]ArtifactMetadata, error)
+		data  []byte
+		err   error
+	}
+	var manifests []*manifest
 	for _, a := range assets {
-		var limit int64
-		var parse func([]byte) (map[string]ArtifactMetadata, error)
+		mf := &manifest{asset: a, limit: maxUpdateYAMLBytes}
 		if a.Name == "dist-manifest.json" {
-			limit, parse = maxDistManifestBytes, func(b []byte) (map[string]ArtifactMetadata, error) { return parseDistManifest(a.Name, b, inv) }
+			mf.limit, mf.parse = maxDistManifestBytes, func(b []byte) (map[string]ArtifactMetadata, error) { return parseDistManifest(a.Name, b, inv) }
 		} else if a.Name == "latest.json" {
-			limit, parse = maxUpdateYAMLBytes, func(b []byte) (map[string]ArtifactMetadata, error) { return parseTauriUpdate(a.Name, b, inv) }
+			mf.parse = func(b []byte) (map[string]ArtifactMetadata, error) { return parseTauriUpdate(a.Name, b, inv) }
 		} else if g := electronUpdateFile.FindStringSubmatch(a.Name); g != nil {
-			limit, parse = maxUpdateYAMLBytes, func(b []byte) (map[string]ArtifactMetadata, error) {
+			mf.parse = func(b []byte) (map[string]ArtifactMetadata, error) {
 				return parseElectronUpdate(a.Name, b, electronTarget(g[1], g[2]), inv)
 			}
 		}
-		if parse == nil || read == maxManifests {
-			continue
+		if mf.parse != nil && len(manifests) < maxManifests {
+			manifests = append(manifests, mf)
 		}
-		read++
-		self := ArtifactMetadata{Role: "metadata", Status: "inspected", Evidence: []ArtifactEvidence{{Source: a.Name, Field: "manifest", Value: a.Name}}}
-		data, err := c.downloadManifest(ctx, a, limit)
+	}
+	var downloads errgroup.Group
+	downloads.SetLimit(manifestDownloads)
+	for _, mf := range manifests {
+		downloads.Go(func() error {
+			mf.data, mf.err = c.downloadManifest(ctx, mf.asset, mf.limit)
+			return nil
+		})
+	}
+	downloads.Wait()
+	// Merge in asset order, so the result does not depend on download timing.
+	out := map[string]ArtifactMetadata{}
+	var errs []error
+	for _, mf := range manifests {
+		name, err := mf.asset.Name, mf.err
+		self := ArtifactMetadata{Role: "metadata", Status: "inspected", Evidence: []ArtifactEvidence{{Source: name, Field: "manifest", Value: name}}}
 		if err == nil {
 			var facts map[string]ArtifactMetadata
-			if facts, err = parse(data); err == nil {
+			if facts, err = mf.parse(mf.data); err == nil {
 				for name, fact := range facts {
 					mergeManifestFact(out, name, fact)
 				}
@@ -78,9 +104,9 @@ func (c *Client) ReleaseMetadata(ctx context.Context, assets []Asset) (map[strin
 		}
 		if err != nil {
 			self.Status = "failed"
-			errs = append(errs, fmt.Errorf("%s: %w", a.Name, err))
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
-		mergeManifestFact(out, a.Name, self)
+		mergeManifestFact(out, name, self)
 	}
 	return out, errors.Join(errs...)
 }
@@ -116,31 +142,52 @@ func (c *Client) downloadManifest(ctx context.Context, a Asset, limit int64) ([]
 	}
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
-	return c.openAsset(ctx, u, a.Size).fetch(0, a.Size, a.Size)
+	data, err := c.openAsset(ctx, u, a.Size).fetch(0, a.Size, a.Size)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrManifestDownload, err)
+	}
+	return data, nil
 }
 
-// mergeManifestFact combines facts for one asset from several manifests and
-// records a conflict when they name different platforms or roles.
+// mergeManifestFact records conflicts across manifests. Distinct targets can
+// have identical clipped evidence, so each list needs a separate bound.
 func mergeManifestFact(out map[string]ArtifactMetadata, name string, fact ArtifactMetadata) {
+	for i := range fact.Evidence {
+		fact.Evidence[i].Value = clip(fact.Evidence[i].Value)
+	}
 	have, ok := out[name]
 	if !ok {
 		out[name] = fact
 		return
 	}
+	if evidenceFull(&have) || len(have.Targets) >= maxEvidence {
+		have.TargetsPartial = true
+		out[name] = have
+		return
+	}
 	if p, q := manifestPlatforms(have), manifestPlatforms(fact); len(p) > 0 && len(q) > 0 && !slices.Equal(p, q) {
-		have.Conflicts = append(have.Conflicts, fmt.Sprintf("manifests disagree on platform: %v vs %v", p, q))
+		addConflict(&have, fmt.Sprintf("manifests disagree on platform: %v vs %v", p, q))
 	}
 	if have.Role != fact.Role && have.Role != "unknown" && fact.Role != "unknown" {
-		have.Conflicts = append(have.Conflicts, fmt.Sprintf("manifests disagree on role: %s vs %s", have.Role, fact.Role))
+		addConflict(&have, fmt.Sprintf("manifests disagree on role: %s vs %s", have.Role, fact.Role))
 	} else if have.Role == "unknown" {
 		have.Role = fact.Role
 	}
 	for _, t := range fact.Targets {
 		addTarget(&have, t)
 	}
-	have.Evidence = append(have.Evidence, fact.Evidence...)
-	have.Conflicts = append(have.Conflicts, fact.Conflicts...)
+	addEvidence(&have, fact.Evidence...)
+	have.TargetsPartial = have.TargetsPartial || fact.TargetsPartial
+	for _, c := range fact.Conflicts {
+		addConflict(&have, c)
+	}
 	out[name] = have
+}
+
+func addConflict(m *ArtifactMetadata, conflict string) {
+	if conflict = clip(conflict); !slices.Contains(m.Conflicts, conflict) {
+		m.Conflicts = append(m.Conflicts, conflict)
+	}
 }
 
 func manifestPlatforms(m ArtifactMetadata) []string {
@@ -189,7 +236,8 @@ func parseDistManifest(source string, data []byte, inv inventory) (map[string]Ar
 		return nil, fmt.Errorf("%w: dist manifest has no artifacts map", ErrMalformedArtifact)
 	}
 	out := map[string]ArtifactMetadata{}
-	for _, art := range doc.Artifacts {
+	for _, id := range slices.Sorted(maps.Keys(doc.Artifacts)) {
+		art := doc.Artifacts[id]
 		if art.Name == nil {
 			continue
 		}
@@ -201,10 +249,16 @@ func parseDistManifest(source string, data []byte, inv inventory) (map[string]Ar
 		if role := distKindRole[art.Kind]; role != "" {
 			m.Role = role
 		}
-		m.Evidence = append(m.Evidence, ArtifactEvidence{Source: source, Field: "dist_version", Value: doc.DistVersion},
+		addEvidence(&m, ArtifactEvidence{Source: source, Field: "dist_version", Value: doc.DistVersion},
 			ArtifactEvidence{Source: source, Field: "artifacts.kind", Value: art.Kind})
 		for _, triple := range art.TargetTriples {
-			m.Evidence = append(m.Evidence, ArtifactEvidence{Source: source, Field: "artifacts.target_triples", Value: triple})
+			if evidenceFull(&m) {
+				break
+			}
+			if len(triple) > maxTripleBytes {
+				continue
+			}
+			addEvidence(&m, ArtifactEvidence{Source: source, Field: "artifacts.target_triples", Value: triple})
 			for _, t := range tripleTargets(triple) {
 				addTarget(&m, t)
 			}
@@ -305,12 +359,42 @@ func electronTarget(platform, arch string) ArtifactTarget {
 
 var electronPackageArch = map[string]string{"x64": "amd64", "ia32": "386", "arm64": "arm64"}
 
-func parseElectronUpdate(source string, data []byte, target ArtifactTarget, inv inventory) (map[string]ArtifactMetadata, error) {
-	// Update files need no YAML references. Reject them before decoding to bound
-	// expansion work on untrusted release content.
+func parseElectronUpdate(source string, data []byte, target ArtifactTarget, inv inventory) (facts map[string]ArtifactMetadata, err error) {
+	// The YAML package can panic on broken input, such as "files: !00\n000000000".
+	defer func() {
+		if p := recover(); p != nil {
+			facts, err = nil, fmt.Errorf("%w: YAML decoder: %v", ErrMalformedArtifact, p)
+		}
+	}()
+	// Update files need no YAML references and little nesting. Reject both before
+	// decoding: expansion and nesting make its work grow faster than the input.
+	var indents []int
+	flow, entries, line := 0, 0, 0
 	for _, tok := range lexer.Tokenize(string(data)) {
-		if tok.Type == token.AnchorType || tok.Type == token.AliasType {
+		if tok.Position.Line != line {
+			line = tok.Position.Line
+			indent := tok.Position.IndentNum
+			for len(indents) > 0 && indents[len(indents)-1] >= indent {
+				indents = indents[:len(indents)-1]
+			}
+			indents = append(indents, indent)
+			entries = 0
+		}
+		if tok.Type != token.SequenceEntryType {
+			entries = 0
+		}
+		switch tok.Type {
+		case token.AnchorType, token.AliasType:
 			return nil, fmt.Errorf("%w: YAML references are unsupported", ErrMalformedArtifact)
+		case token.SequenceStartType, token.MappingStartType:
+			flow++
+		case token.SequenceEndType, token.MappingEndType:
+			flow--
+		case token.SequenceEntryType:
+			entries++ // "- - -" nests on one line
+		}
+		if len(indents) > maxYAMLDepth || flow > maxYAMLDepth || entries > maxYAMLDepth {
+			return nil, fmt.Errorf("%w: YAML nesting is too deep", ErrMalformedArtifact)
 		}
 	}
 	var doc electronUpdate
@@ -342,12 +426,12 @@ func parseElectronUpdate(source string, data []byte, target ArtifactTarget, inv 
 	if doc.Path != "" {
 		add("path", doc.Path, target)
 	}
-	for arch, p := range doc.Packages {
-		t := target
+	for _, arch := range slices.Sorted(maps.Keys(doc.Packages)) {
+		p, t := doc.Packages[arch], target
 		if a := electronPackageArch[arch]; a != "" && t.Platform == "windows" {
 			t.Arch = a
 		}
-		add("packages."+arch+".path", p.Path, t)
+		add("packages."+clip(arch)+".path", p.Path, t)
 	}
 	return out, nil
 }

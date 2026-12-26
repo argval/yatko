@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -22,6 +23,7 @@ import (
 // test if any download request carries the API token.
 type fakeDownloads struct {
 	t         *testing.T
+	mu        sync.Mutex // manifests download in parallel
 	files     map[string][]byte
 	redirects map[string]string
 	status    int
@@ -44,6 +46,8 @@ func (s *fakeDownloads) add(name string, data []byte) Asset {
 }
 
 func (s *fakeDownloads) serve(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.requests++
 	s.hosts = append(s.hosts, r.URL.Host)
 	if r.Header.Get("Authorization") != "" {
@@ -63,7 +67,7 @@ func (s *fakeDownloads) serve(r *http.Request) (*http.Response, error) {
 	}
 	b = min(b, len(data)-1)
 	h := http.Header{"Content-Range": {fmt.Sprintf("bytes %d-%d/%d", a, b, len(data))}}
-	return &http.Response{StatusCode: http.StatusPartialContent, Header: h, Body: io.NopCloser(bytes.NewReader(data[a : b+1]))}, nil
+	return &http.Response{StatusCode: http.StatusPartialContent, Header: h, Body: io.NopCloser(bytes.NewReader(data[a : b+1])), Request: r}, nil
 }
 
 func fixture(t *testing.T, name string) []byte {

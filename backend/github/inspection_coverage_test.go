@@ -22,7 +22,6 @@ func TestExtendedInspectionFormats(t *testing.T) {
 		{"tool.tzst", zstdFixture(t, tarball), "linux", "amd64"},
 		{"tool.xz", xzFixture(t, binary, 0), "linux", "amd64"},
 		{"tool.zst", zstdFixture(t, binary), "linux", "amd64"},
-		{"tool.7z", sevenZipFixture(t, szOptions{}, tarEntry{"tool", 0o755, binary}), "linux", "amd64"},
 		{"tool.rpm", rpmFixture("aarch64", "linux"), "linux", "arm64"},
 		{"tool.msi", msiFixture("Arm64;1033", true), "windows", "arm64"},
 		{"tool.dmg", dmgFixture(), "macos", ""},

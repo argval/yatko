@@ -16,11 +16,13 @@ import (
 // than a browser. Empty UA is treated as a script (common for some tools).
 // Anything without the browser "Mozilla/" token is a script: curl, wget,
 // Go's default client, python-requests, GitHub Actions, coding agents, etc.
+// PowerShell (iwr/irm) sends "Mozilla/" too, but saves whatever it receives.
 func IsScriptUA(ua string) bool {
 	if strings.TrimSpace(ua) == "" {
 		return true
 	}
-	return !strings.Contains(strings.ToLower(ua), "mozilla/")
+	ua = strings.ToLower(ua)
+	return !strings.Contains(ua, "mozilla/") || strings.Contains(ua, "powershell/")
 }
 
 // assetPick is the shared /dl and /api/link decision: resolve visitor
@@ -109,12 +111,6 @@ func ruleDecision(c *gin.Context, assets []github.Asset, p assetPick) picker.Ass
 		assets = pinned
 	}
 	return picker.DecideAsset(assets, p.Platform, p.Arch, p.opts())
-}
-
-func pickReleaseAsset(c *gin.Context, assets []github.Asset) assetPick {
-	p := resolveAssetPick(c)
-	p.Decision = ruleDecision(c, assets, p)
-	return p
 }
 
 func logPickerShadow(owner, repo string, p assetPick) {

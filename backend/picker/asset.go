@@ -47,7 +47,8 @@ type Visitor struct {
 // An explicit platform/arch query-param always wins. Otherwise the UA is
 // parsed (including curl/wget triples like x86_64-apple-darwin). Opaque
 // browser UAs stay unknown; script/CLI clients (curl, wget, CI, AI agents)
-// default to linux/amd64 so a bare /dl/owner/repo is useful.
+// default to linux/amd64 so a bare /dl/owner/repo is useful. Android and iOS
+// never get the amd64 default, or the CPU of a UA from another OS.
 func ResolveVisitor(platformParam, archParam, userAgent string, script bool) Visitor {
 	var v Visitor
 
@@ -84,9 +85,11 @@ func ResolveVisitor(platformParam, archParam, userAgent string, script bool) Vis
 	case "386", "x86", "i386":
 		v.Arch, v.ArchSource = X86, SourceQuery
 	default:
-		if a := DetectArch(userAgent); a != UnknownArch {
+		// A phone target chosen from a PC or by a script says nothing about its CPU.
+		mobile := v.Platform == Android || v.Platform == IOS
+		if a := DetectArch(userAgent); a != UnknownArch && (!mobile || DetectPlatform(userAgent) == v.Platform) {
 			v.Arch, v.ArchSource = a, SourceUA
-		} else if script {
+		} else if script && !mobile {
 			v.Arch, v.ArchSource = AMD64, SourceDefault
 		} else {
 			v.Arch, v.ArchSource = UnknownArch, SourceUA
@@ -110,7 +113,8 @@ func ResolvePlatform(platformParam, userAgent string) Platform {
 }
 
 // DetectArch attempts to derive the CPU architecture from a User-Agent string.
-// Returns UnknownArch when the UA doesn't carry enough signal.
+// Returns UnknownArch when the UA doesn't carry enough signal. WOW64 means a
+// 32-bit browser on 64-bit Windows.
 func DetectArch(userAgent string) Arch {
 	ua := strings.ToLower(userAgent)
 	switch {
@@ -118,9 +122,9 @@ func DetectArch(userAgent string) Arch {
 		return ARM64
 	case strings.Contains(ua, "armv7") || strings.Contains(ua, "armv6") || strings.Contains(ua, "armhf") || hasBoundedKeyword(ua, "arm"):
 		return ARM
-	case strings.Contains(ua, "x86_64") || strings.Contains(ua, "amd64") || strings.Contains(ua, "win64") || strings.Contains(ua, "x64"):
+	case strings.Contains(ua, "x86_64") || strings.Contains(ua, "amd64") || strings.Contains(ua, "win64") || strings.Contains(ua, "x64") || strings.Contains(ua, "wow64"):
 		return AMD64
-	case strings.Contains(ua, "i386") || strings.Contains(ua, "i686") || strings.Contains(ua, "wow64"):
+	case strings.Contains(ua, "i386") || strings.Contains(ua, "i686"):
 		return X86
 	default:
 		return UnknownArch
@@ -299,7 +303,8 @@ type keywordSpan struct {
 }
 
 // hasBoundedKeyword reports whether kw occurs in name as a standalone token,
-// i.e. not glued onto an adjacent letter. Keywords like "win-" are meant to
+// i.e. not glued onto an adjacent letter, or onto a digit when that side of the
+// keyword is a digit ("386" is not in "b13865"). Keywords like "win-" are meant to
 // match "app-win-x64.zip", but a naive strings.Contains also matches "win-"
 // inside "darwin-arm64" - the standard macOS release-asset naming convention -
 // which silently excluded every darwin asset from platform/arch matching.
@@ -313,8 +318,6 @@ func boundedKeywordSpans(name, kw string) []keywordSpan {
 	if kw == "" {
 		return nil
 	}
-	kwStartsWithLetter := isLower(kw[0])
-	kwEndsWithLetter := isLower(kw[len(kw)-1])
 	var spans []keywordSpan
 	start := 0
 	for {
@@ -323,10 +326,8 @@ func boundedKeywordSpans(name, kw string) []keywordSpan {
 			return spans
 		}
 		idx := start + rel
-		beforeOK := !kwStartsWithLetter || idx == 0 || !isLower(name[idx-1])
 		afterIdx := idx + len(kw)
-		afterOK := !kwEndsWithLetter || afterIdx == len(name) || !isLower(name[afterIdx])
-		if beforeOK && afterOK {
+		if (idx == 0 || !glued(name[idx-1], kw[0])) && (afterIdx == len(name) || !glued(kw[len(kw)-1], name[afterIdx])) {
 			spans = append(spans, keywordSpan{idx, afterIdx})
 		}
 		start = idx + 1
@@ -337,19 +338,23 @@ func isLower(b byte) bool {
 	return b >= 'a' && b <= 'z'
 }
 
-func isAmbiguousArchive(name string) bool {
-	for _, ext := range catalog.AmbiguousArchives {
-		if strings.HasSuffix(name, ext) {
-			return true
-		}
-	}
-	return false
+func isDigit(b byte) bool {
+	return b >= '0' && b <= '9'
 }
 
-func sourceArchive(canonical string, platforms []Platform, arches []Arch) bool {
+// glued reports whether two neighbouring bytes belong to one word or number.
+func glued(a, b byte) bool {
+	return isLower(a) && isLower(b) || isDigit(a) && isDigit(b)
+}
+
+// sourceArchive reports an explicit source/src token. As the first word of a
+// name with a CPU (src-cli_linux_amd64) it is the product name instead.
+func sourceArchive(canonical string, hasArch bool) bool {
 	for _, tok := range catalog.Source {
-		if hasBoundedKeyword(canonical, tok) {
-			return true
+		for _, span := range boundedKeywordSpans(canonical, tok) {
+			if span.start > 0 || !hasArch {
+				return true
+			}
 		}
 	}
 	return false

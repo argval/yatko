@@ -9,7 +9,9 @@ import (
 	"log"
 	"net"
 	"os"
+	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -37,6 +39,9 @@ const HardTTL = 24 * time.Hour
 // deleted Redis then costs one failed call per pause, not every call.
 const redisPause = 30 * time.Second
 
+// fetchTimeout bounds a cold fetch, which no longer ends with its caller.
+const fetchTimeout = 15 * time.Second
+
 type Cache struct {
 	client    *redis.Client
 	softTTL   time.Duration
@@ -44,6 +49,7 @@ type Cache struct {
 	sf        singleflight.Group
 	l1        *l1Cache
 	downUntil atomic.Int64 // unix nanos; Redis is skipped until then
+	failureMemory
 }
 
 func New() *Cache {
@@ -117,33 +123,50 @@ func firstEnv(keys ...string) string {
 }
 
 // ReleaseKey, ReleaseTagKey, ReleasesKey, ReadmeKey and DescriptionKey build
-// the cache keys used by FetchCached for each resource type.
+// the cache keys used by FetchCached for each resource type. GitHub names
+// ignore case, so keys use lowercase names; tags keep their case.
 func ReleaseKey(owner, repo string) string {
-	return fmt.Sprintf("release:%s/%s", owner, repo)
+	return "release:" + repoKey(owner, repo)
 }
 
+// ReleaseTagKey separates the tag with "/", which a repo name cannot contain.
 func ReleaseTagKey(owner, repo, tag string) string {
-	return fmt.Sprintf("release:%s/%s@%s", owner, repo, tag)
+	return "release:" + repoKey(owner, repo) + "/" + tag
 }
 
 func ReleasesKey(owner, repo string) string {
-	return fmt.Sprintf("releases:%s/%s", owner, repo)
+	return "releases:" + repoKey(owner, repo)
 }
 
 func ReadmeKey(owner, repo string) string {
-	return fmt.Sprintf("readme:%s/%s", owner, repo)
+	return "readme:" + repoKey(owner, repo)
 }
 
 func DescriptionKey(owner, repo string) string {
 	// v2: include stars in the cached payload.
-	return fmt.Sprintf("description:v2:%s/%s", owner, repo)
+	return "description:v2:" + repoKey(owner, repo)
+}
+
+func repoKey(owner, repo string) string {
+	return LowerName(owner) + "/" + LowerName(repo)
+}
+
+// LowerName folds the case of an owner or repo name. Only A-Z change: Unicode
+// folding would turn other characters, such as the Kelvin sign, into ASCII ones.
+func LowerName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, name)
 }
 
 // SearchKey builds the cache key for a normalized GitHub repo search query.
 // Bump the version prefix when search query / ranking semantics change so
 // stale entries (e.g. empty hits from a bad query shape) are not reused.
 func SearchKey(query string) string {
-	return fmt.Sprintf("search:v8:%s", query)
+	return fmt.Sprintf("search:v9:%s", query)
 }
 
 // entry is what's actually persisted in Redis: the value, the ETag GitHub
@@ -172,9 +195,12 @@ func FetchCached[T any](ctx context.Context, c *Cache, key string, fetch Conditi
 //   - Stale cache: returned immediately (stale-while-revalidate). A background
 //     goroutine revalidates via a conditional request; a 304 extends freshness
 //     for free (doesn't count against GitHub's rate limit). Concurrent
-//     revalidations for the same key are coalesced via singleflight.
+//     revalidations for the same key are coalesced via singleflight. A failed
+//     revalidation pauses the next one.
 //   - No cache entry: a normal fetch populates the cache with the returned
-//     value and ETag (blocking; coalesced via singleflight).
+//     value and ETag (blocking; coalesced via singleflight). The fetch is
+//     detached: a caller whose ctx ends returns at once, the others still get
+//     the value. A recent not-found answer is returned without a fetch.
 func FetchCachedWithTTL[T any](ctx context.Context, c *Cache, key string, softTTL time.Duration, fetch ConditionalFetch[T]) (T, error) {
 	var zero T
 
@@ -190,19 +216,32 @@ func FetchCachedWithTTL[T any](ctx context.Context, c *Cache, key string, softTT
 	// Soft TTL elapsed but we still have a value: serve it and refresh off the
 	// request path so callers never wait on GitHub when the cache is warm.
 	if existing != nil {
-		go revalidateInBackground(c, key, *existing, fetch)
+		if !c.RecentlyFailed(key) {
+			go revalidateInBackground(c, key, *existing, fetch)
+		}
 		return existing.Value, nil
 	}
-
-	result, err, _ := c.sf.Do(key, func() (interface{}, error) {
-		return loadAndStore(ctx, c, key, "", nil, fetch)
-	})
-
-	if err != nil {
+	if err := c.recentNotFound(key); err != nil {
 		return zero, err
 	}
+	if err := ctx.Err(); err != nil {
+		return zero, err // Nobody waits for this value.
+	}
 
-	return result.(T), nil
+	done := c.sf.DoChan(key, func() (interface{}, error) {
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		defer cancel()
+		return loadAndStore(fetchCtx, c, key, "", nil, fetch)
+	})
+	select {
+	case res := <-done:
+		if res.Err != nil {
+			return zero, res.Err
+		}
+		return res.Val.(T), nil
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
 }
 
 // GetCached returns a value still held in L1/Redis (fresh or stale) without
@@ -241,6 +280,7 @@ func revalidateInBackground[T any](c *Cache, key string, existing entry[T], fetc
 
 // loadAndStore runs fetch and persists the result. When notModified is true,
 // existing must be non-nil — its value/ETag are retained and CachedAt is bumped.
+// It runs outside gin's recovery, so a panic in fetch becomes an error here.
 func loadAndStore[T any](
 	ctx context.Context,
 	c *Cache,
@@ -248,8 +288,15 @@ func loadAndStore[T any](
 	etag string,
 	existing *entry[T],
 	fetch ConditionalFetch[T],
-) (T, error) {
+) (result T, err error) {
 	var zero T
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("panic while fetching %s: %v\n%s", key, p, debug.Stack())
+			result, err = zero, fmt.Errorf("panic while fetching %s: %v", key, p)
+		}
+		c.noteFetch(key, err)
+	}()
 	value, newETag, notModified, ferr := fetch(ctx, etag)
 	if ferr != nil {
 		return zero, ferr
@@ -273,10 +320,11 @@ func loadAndStore[T any](
 	return next.Value, nil
 }
 
-// Invalidate deletes the cached entry for key, if any. No-op if Redis is
-// unconfigured. The next FetchCached call for key is a full cache miss (no
-// ETag to revalidate against) and re-fetches from origin.
+// Invalidate deletes the cached entry for key and any remembered failure. The
+// next FetchCached call for key is a full cache miss (no ETag to revalidate
+// against) and re-fetches from origin.
 func (c *Cache) Invalidate(ctx context.Context, key string) error {
+	c.noteFetch(key, nil)
 	if c.l1 != nil {
 		c.l1.delete(key)
 	}
@@ -288,14 +336,16 @@ func (c *Cache) Invalidate(ctx context.Context, key string) error {
 	return err
 }
 
+// getEntry reads L1, then Redis. L1 has no expiry of its own, so entries past
+// the hard TTL are dropped here.
 func getEntry[T any](ctx context.Context, c *Cache, key string) (*entry[T], error) {
 	if c.l1 != nil {
 		if data, ok := c.l1.get(key); ok {
 			var e entry[T]
-			if err := json.Unmarshal(data, &e); err == nil {
+			if err := json.Unmarshal(data, &e); err == nil && time.Since(e.CachedAt) < c.hardTTL {
 				return &e, nil
 			}
-			// Corrupt L1 entry — drop it and fall through to Redis.
+			// Corrupt or expired L1 entry — drop it and fall through to Redis.
 			c.l1.delete(key)
 		}
 	}

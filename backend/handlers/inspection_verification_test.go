@@ -240,13 +240,13 @@ func TestAppImageProbeCapLeavesRestUncheckedThenFills(t *testing.T) {
 	}
 }
 
-// A pre-v4 cached observation (no proven launcher) must not stand in for the
+// A cached observation from an older key version (no proven launcher) must not stand in for the
 // fresh check: here the stale entry claims arm64 but the real header is x86-64.
 func TestOldContentCacheVersionDoesNotSkipVerification(t *testing.T) {
 	asset := appImageAsset(1, "Tool-1.0-arm64.AppImage")
 	fake := newDownloadFake(t, []github.Asset{asset}, map[string][]byte{asset.Name: fakeELF(elfX86_64)})
 	h := NewRedirectHandler(github.NewClient(), cache.New())
-	key := fmt.Sprintf("artifact-content:v3:%x", sha256.Sum256([]byte(artifactIdentity(asset))))
+	key := fmt.Sprintf("artifact-content:v4:%x", sha256.Sum256([]byte(artifactIdentity(asset))))
 	stale := github.ArtifactMetadata{Status: "inspected", Role: "application", LauncherArch: "arm64",
 		Targets: []github.ArtifactTarget{{Platform: "linux", Arch: "arm64"}}}
 	if _, err := cache.FetchCached(context.Background(), h.cache, key, func(context.Context, string) (github.ArtifactMetadata, string, bool, error) {
@@ -257,14 +257,14 @@ func TestOldContentCacheVersionDoesNotSkipVerification(t *testing.T) {
 	assets := []github.Asset{asset}
 	h.enrichArtifacts(context.Background(), assets)
 	if fake.count(asset.Name) == 0 {
-		t.Fatal("v3 cache entry suppressed the fresh content probe")
+		t.Fatal("v4 cache entry suppressed the fresh content probe")
 	}
 	m := assets[0].Artifact
 	if m == nil || m.LauncherArch != "amd64" {
 		t.Fatalf("fresh launcher not recorded: %+v", m)
 	}
 	if pick := buildReleasePicks(assets)["linux/arm64"]; pick.Status == "selected" {
-		t.Fatalf("stale v3 arm64 claim was trusted: %+v", pick)
+		t.Fatalf("stale v4 arm64 claim was trusted: %+v", pick)
 	}
 }
 

@@ -2,6 +2,7 @@ package github
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"testing"
@@ -10,7 +11,7 @@ import (
 
 // installerFile uses cached bytes so parser tests never make network requests.
 func installerFile(b []byte) *remoteFile {
-	return &remoteFile{size: int64(len(b)), spans: []span{{off: 0, data: b}}}
+	return &remoteFile{ctx: context.Background(), size: int64(len(b)), spans: []span{{off: 0, data: b}}}
 }
 
 func rpmFixture(arch, os string) []byte {

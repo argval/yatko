@@ -58,22 +58,25 @@ export function detectPlatformFromUA(userAgent: string): Platform | "" {
   return "";
 }
 
-/** Mirrors picker.DetectArch. */
+/** Mirrors picker.DetectArch. WOW64 means a 32-bit browser on 64-bit Windows. */
 export function detectArchFromUA(userAgent: string): Arch {
   const ua = userAgent.toLowerCase();
   if (ua.includes("arm64") || ua.includes("aarch64")) return "arm64";
   if (ua.includes("armv7") || ua.includes("armv6") || ua.includes("armhf") || /(^|[^a-z])arm([^a-z]|$)/.test(ua)) return "arm";
-  if (ua.includes("x86_64") || ua.includes("amd64") || ua.includes("win64") || ua.includes("x64")) {
+  if (ua.includes("x86_64") || ua.includes("amd64") || ua.includes("win64") || ua.includes("x64") || ua.includes("wow64")) {
     return "amd64";
   }
-  if (ua.includes("i386") || ua.includes("i686") || ua.includes("wow64")) return "386";
+  if (ua.includes("i386") || ua.includes("i686")) return "386";
   return "";
 }
 
+/** iPad Safari sends a Macintosh UA; only its touch screen tells it from a Mac. */
 export function detectPlatform(): Platform | "" {
   if (typeof navigator === "undefined") return "";
-  const hints = browserHints();
-  return detectPlatformFromUA(hints?.platform ?? "") || detectPlatformFromUA(navigator.userAgent);
+  const hinted = detectPlatformFromUA(browserHints()?.platform ?? "");
+  if (hinted) return hinted;
+  const platform = detectPlatformFromUA(navigator.userAgent);
+  return platform === "macos" && navigator.maxTouchPoints > 1 ? "ios" : platform;
 }
 
 export type BrowserHints = {

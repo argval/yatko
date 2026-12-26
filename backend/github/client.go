@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,24 +22,26 @@ import (
 type APIError struct {
 	StatusCode int
 	Message    string
+	NoReleases bool // a 404 for a repo that exists but has published nothing
 }
 
 func (e *APIError) Error() string { return e.Message }
 
+// NotFound tells the cache that it may briefly remember this answer.
+func (e *APIError) NotFound() bool { return e.StatusCode == http.StatusNotFound }
+
 type Asset struct {
-	ID                 int64  `json:"id,omitempty"`
-	Name               string `json:"name"`
-	Label              string `json:"label,omitempty"`
-	State              string `json:"state,omitempty"`
-	Digest             string `json:"digest,omitempty"`
-	UpdatedAt          string `json:"updated_at,omitempty"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-	Size               int64  `json:"size"`
-	ContentType        string `json:"content_type"`
-	DownloadCount      int64  `json:"download_count"`
-	// ArchivePlatform is verified from ZIP contents, never supplied by GitHub.
-	ArchivePlatform string            `json:"archive_platform,omitempty"`
-	Artifact        *ArtifactMetadata `json:"artifact,omitempty"`
+	ID                 int64             `json:"id,omitempty"`
+	Name               string            `json:"name"`
+	Label              string            `json:"label,omitempty"`
+	State              string            `json:"state,omitempty"`
+	Digest             string            `json:"digest,omitempty"`
+	UpdatedAt          string            `json:"updated_at,omitempty"`
+	BrowserDownloadURL string            `json:"browser_download_url"`
+	Size               int64             `json:"size"`
+	ContentType        string            `json:"content_type"`
+	DownloadCount      int64             `json:"download_count"`
+	Artifact           *ArtifactMetadata `json:"artifact,omitempty"`
 }
 
 type Release struct {
@@ -135,6 +138,9 @@ const (
 	// maxAPIResponseSize caps JSON API responses (releases, repo metadata) at 5 MB,
 	// generous enough for releases with hundreds of assets.
 	maxAPIResponseSize = 5 << 20
+	// maxErrorBody caps the error text kept in an APIError, which the cache may
+	// remember.
+	maxErrorBody = 4 << 10
 	// rateLimitReserve is the headroom kept below GitHub's rate limit. Once
 	// remaining requests drop below this, new fetches are refused so that
 	// repos already in cache.Cache keep serving their last known-good value
@@ -152,7 +158,7 @@ const (
 
 func NewClient() *Client {
 	c := &Client{
-		httpClient:      &http.Client{Timeout: 10 * time.Second},
+		httpClient:      &http.Client{Timeout: 10 * time.Second, Transport: http.DefaultTransport},
 		token:           os.Getenv("GITHUB_TOKEN"),
 		backupToken:     os.Getenv("GITHUB_BACKUP_TOKEN"),
 		remaining:       -1,
@@ -196,7 +202,7 @@ func (c *Client) checkBudget() error {
 
 func (c *Client) recordRateLimit(h http.Header) {
 	if v := h.Get("X-RateLimit-Remaining"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
+		if n, err := strconv.ParseInt(v, 10, 32); err == nil {
 			atomic.StoreInt32(&c.remaining, int32(n))
 		}
 	}
@@ -223,7 +229,7 @@ func (c *Client) checkSearchBudget() error {
 
 func (c *Client) recordSearchRateLimit(h http.Header) {
 	if v := h.Get("X-RateLimit-Remaining"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
+		if n, err := strconv.ParseInt(v, 10, 32); err == nil {
 			atomic.StoreInt32(&c.searchRemaining, int32(n))
 		}
 	}
@@ -289,12 +295,18 @@ func (c *Client) get(ctx context.Context, url, accept, etag string) (*http.Respo
 	}
 }
 
+// checkStatus turns a non-200 reply into an APIError. GitHub also sends rate
+// limits as 403, so a 403 with rate-limit headers is reported as 429.
 func (c *Client) checkStatus(resp *http.Response) error {
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}
-	body, _ := io.ReadAll(resp.Body)
-	return &APIError{StatusCode: resp.StatusCode, Message: string(body)}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	status := resp.StatusCode
+	if status == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "") {
+		status = http.StatusTooManyRequests
+	}
+	return &APIError{StatusCode: status, Message: string(body)}
 }
 
 // conditionalGet performs a GET with an optional If-None-Match header.
@@ -365,6 +377,40 @@ func (c *Client) GetLatestRelease(ctx context.Context, owner, repo, etag string)
 	return &release, newETag, false, nil
 }
 
+// decodeReleases reads a release list that maxAPIResponseSize may have cut: one
+// release with thousands of files can take over 2 MB. A cut list keeps its
+// complete releases (newest first) and fails only when there are none.
+func decodeReleases[T any](body []byte) ([]T, error) {
+	var releases []T
+	err := json.Unmarshal(body, &releases)
+	if err == nil && releases == nil {
+		return nil, errors.New("decoding releases: expected a list, got null")
+	}
+	if err == nil {
+		return releases, nil
+	}
+	err = fmt.Errorf("decoding releases: %w", err)
+	if len(body) < maxAPIResponseSize {
+		return nil, err
+	}
+	releases = nil
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if start, tokenErr := dec.Token(); tokenErr != nil || start != json.Delim('[') {
+		return nil, err
+	}
+	for dec.More() {
+		var release T
+		if dec.Decode(&release) != nil {
+			break
+		}
+		releases = append(releases, release)
+	}
+	if len(releases) == 0 {
+		return nil, err
+	}
+	return releases, nil
+}
+
 // newestPublishedRelease returns the first non-draft release from GitHub's
 // list endpoint (newest-first). Used when /releases/latest 404s because the
 // repo has only prereleases (or no releases at all — then this also 404s).
@@ -377,9 +423,9 @@ func (c *Client) newestPublishedRelease(ctx context.Context, owner, repo, etag s
 	if notModified {
 		return nil, newETag, true, nil
 	}
-	var releases []Release
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil, "", false, fmt.Errorf("decoding releases: %w", err)
+	releases, err := decodeReleases[Release](body)
+	if err != nil {
+		return nil, "", false, err
 	}
 	for i := range releases {
 		if releases[i].Draft {
@@ -388,7 +434,7 @@ func (c *Client) newestPublishedRelease(ctx context.Context, owner, repo, etag s
 		releases[i].Body = clipMarkdown(releases[i].Body)
 		return &releases[i], newETag, false, nil
 	}
-	return nil, "", false, &APIError{StatusCode: http.StatusNotFound, Message: "Not Found"}
+	return nil, "", false, &APIError{StatusCode: http.StatusNotFound, Message: "Not Found", NoReleases: true}
 }
 
 func isNotFound(err error) bool {
@@ -425,9 +471,9 @@ func (c *Client) GetReleases(ctx context.Context, owner, repo, etag string) ([]R
 	if notModified {
 		return nil, newETag, true, nil
 	}
-	var releases []ReleaseSummary
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil, "", false, fmt.Errorf("decoding releases: %w", err)
+	releases, err := decodeReleases[ReleaseSummary](body)
+	if err != nil {
+		return nil, "", false, err
 	}
 	return releases, newETag, false, nil
 }
@@ -536,7 +582,7 @@ func (c *Client) SearchRepositories(ctx context.Context, query, etag string) ([]
 	return items, resp.Header.Get("ETag"), false, nil
 }
 
-// GetREADME fetches the raw README content for a repo, capped at maxREADMESize.
+// GetREADME fetches the raw README content for a repo, clipped to maxMarkdownBytes.
 // A missing README (404) is not an error — it returns ("", "", false, nil).
 func (c *Client) GetREADME(ctx context.Context, owner, repo, etag string) (string, string, bool, error) {
 	if err := c.checkBudget(); err != nil {
@@ -557,8 +603,8 @@ func (c *Client) GetREADME(ctx context.Context, owner, repo, etag string) (strin
 	if resp.StatusCode == http.StatusNotFound {
 		return "", "", false, nil // no README is fine
 	}
-	if resp.StatusCode != http.StatusOK {
-		return "", "", false, nil // non-critical, skip
+	if err := c.checkStatus(resp); err != nil {
+		return "", "", false, err // the cache must not store this as an empty README
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMarkdownBytes+utf8.UTFMax))
 	if err != nil {

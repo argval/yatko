@@ -299,7 +299,8 @@ type keywordSpan struct {
 }
 
 // hasBoundedKeyword reports whether kw occurs in name as a standalone token,
-// i.e. not glued onto an adjacent letter. Keywords like "win-" are meant to
+// i.e. not glued onto an adjacent letter, or onto a digit when that side of the
+// keyword is a digit ("386" is not in "b13865"). Keywords like "win-" are meant to
 // match "app-win-x64.zip", but a naive strings.Contains also matches "win-"
 // inside "darwin-arm64" - the standard macOS release-asset naming convention -
 // which silently excluded every darwin asset from platform/arch matching.
@@ -313,8 +314,6 @@ func boundedKeywordSpans(name, kw string) []keywordSpan {
 	if kw == "" {
 		return nil
 	}
-	kwStartsWithLetter := isLower(kw[0])
-	kwEndsWithLetter := isLower(kw[len(kw)-1])
 	var spans []keywordSpan
 	start := 0
 	for {
@@ -323,10 +322,8 @@ func boundedKeywordSpans(name, kw string) []keywordSpan {
 			return spans
 		}
 		idx := start + rel
-		beforeOK := !kwStartsWithLetter || idx == 0 || !isLower(name[idx-1])
 		afterIdx := idx + len(kw)
-		afterOK := !kwEndsWithLetter || afterIdx == len(name) || !isLower(name[afterIdx])
-		if beforeOK && afterOK {
+		if (idx == 0 || !glued(name[idx-1], kw[0])) && (afterIdx == len(name) || !glued(kw[len(kw)-1], name[afterIdx])) {
 			spans = append(spans, keywordSpan{idx, afterIdx})
 		}
 		start = idx + 1
@@ -335,6 +332,15 @@ func boundedKeywordSpans(name, kw string) []keywordSpan {
 
 func isLower(b byte) bool {
 	return b >= 'a' && b <= 'z'
+}
+
+func isDigit(b byte) bool {
+	return b >= '0' && b <= '9'
+}
+
+// glued reports whether two neighbouring bytes belong to one word or number.
+func glued(a, b byte) bool {
+	return isLower(a) && isLower(b) || isDigit(a) && isDigit(b)
 }
 
 func isAmbiguousArchive(name string) bool {
@@ -346,10 +352,14 @@ func isAmbiguousArchive(name string) bool {
 	return false
 }
 
-func sourceArchive(canonical string, platforms []Platform, arches []Arch) bool {
+// sourceArchive reports an explicit source/src token. As the first word of a
+// name with a CPU (src-cli_linux_amd64) it is the product name instead.
+func sourceArchive(canonical string, hasArch bool) bool {
 	for _, tok := range catalog.Source {
-		if hasBoundedKeyword(canonical, tok) {
-			return true
+		for _, span := range boundedKeywordSpans(canonical, tok) {
+			if span.start > 0 || !hasArch {
+				return true
+			}
 		}
 	}
 	return false

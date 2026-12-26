@@ -23,7 +23,7 @@ const FAQ = [
   },
   {
     q: "Can I link straight to the file?",
-    a: "Yes, yatko.app/dl/owner/repo redirects to the file that matches the visitor's OS and CPU. Mac browsers do not say which CPU they run on, so Mac visitors often get the GitHub release page instead. For them, link to yatko.app/owner/repo or add ?platform=macos&arch=arm64. You can also add ?prefer=deb to pick a package type.",
+    a: "Yes, yatko.app/dl/owner/repo redirects to the file that matches the visitor's OS and CPU. Mac visitors often get the GitHub release page instead, so link them to yatko.app/owner/repo.",
   },
   {
     q: "Is there an API for scripts and CI?",

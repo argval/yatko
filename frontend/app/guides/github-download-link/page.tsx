@@ -4,6 +4,7 @@ import { SITE_URL } from "@/lib/site";
 
 const TITLE = "How to make a download link for a GitHub repository";
 const PUBLISHED = "2026-12-11";
+const UPDATED = "2026-12-26";
 
 export const metadata = contentMetadata(
   TITLE,
@@ -20,7 +21,7 @@ const TOC = [
 
 export default function GithubDownloadLinkGuide() {
   return (
-    <ContentPage title={TITLE} updated={PUBLISHED} toc={TOC}>
+    <ContentPage title={TITLE} updated={UPDATED} toc={TOC}>
       <JsonLd
         data={{
           "@context": "https://schema.org",
@@ -28,7 +29,7 @@ export default function GithubDownloadLinkGuide() {
           headline: TITLE,
           url: `${SITE_URL}/guides/github-download-link`,
           datePublished: PUBLISHED,
-          dateModified: PUBLISHED,
+          dateModified: UPDATED,
           author: { "@id": `${SITE_URL}/#organization` },
           publisher: { "@id": `${SITE_URL}/#organization` },
         }}
@@ -75,8 +76,9 @@ export default function GithubDownloadLinkGuide() {
         the Windows file and a Linux visitor to the Linux file. Macs are different: Mac browsers do
         not say if the CPU is Apple Silicon or Intel, so this link often opens the GitHub release
         page instead. For Mac users, link to <code>yatko.app/sharkdp/bat</code>, which can detect
-        the chip, or name the build:{" "}
-        <code>yatko.app/dl/sharkdp/bat?platform=macos&amp;arch=arm64</code>.
+        the chip. You can also make one link per chip: add{" "}
+        <code>?platform=macos&amp;arch=arm64</code> for Apple Silicon or{" "}
+        <code>?platform=macos&amp;arch=amd64</code> for Intel.
       </p>
       <p>
         Scripts can call{" "}

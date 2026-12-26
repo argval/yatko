@@ -7,7 +7,7 @@ Downloads come straight from GitHub Releases. Yatko does not host files.
 ## URL patterns
 
 - `https://yatko.app/{owner}/{repo}`: release landing page with a download button for the visitor's platform, other files, checksums, install commands and release notes. Same path as `github.com/{owner}/{repo}`.
-- `https://yatko.app/dl/{owner}/{repo}`: redirects to the release file for the visitor's OS and architecture. If no file is a sure match, browsers go to the GitHub release page and scripts get a 404 with JSON. Mac browsers do not reveal the CPU, so set `?platform=macos&arch=arm64` or link to the landing page.
+- `https://yatko.app/dl/{owner}/{repo}`: redirects to the release file for the visitor's OS and architecture. If no file is a sure match, browsers go to the GitHub release page and scripts get a 404 with JSON. Mac browsers do not reveal the CPU, so link Mac visitors to the landing page, or set `?platform=macos` with `&arch=arm64` (Apple Silicon) or `&arch=amd64` (Intel).
 - `https://yatko.app/api/link/{owner}/{repo}`: JSON with the resolved download URL, for scripts and CI.
 - `https://yatko.app/api/releases/{owner}/{repo}`: JSON list of recent releases (`tag_name`, `name`, `published_at`, `prerelease`).
 - `https://yatko.app/code/{owner}/{repo}`: redirects to the source code ZIP of the default branch. `?tag=` pins a release tag.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { rm } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -20,15 +21,22 @@ const release = {
   }],
 };
 
+let outage = false;
+let backendCalls = 0;
+
 // Serve stable releases and failure responses without calling GitHub or Vercel.
 const backend = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch(request) {
     const path = new URL(request.url).pathname;
+    backendCalls++;
+    if (outage) return new Response(null, { status: 503 });
     switch (path) {
       case `/api/release/${owner}/healthy`:
         return Response.json(release);
+      case `/api/readme/${owner}/healthy`:
+        return Response.json({ readme: "" });
       case `/api/release/${owner}/empty-assets`:
         return Response.json({ ...release, assets: [] });
       case `/api/release/${owner}/unavailable`:
@@ -65,6 +73,22 @@ function frontendOrigin(server) {
   });
 }
 
+async function startFrontend() {
+  frontend = Bun.spawn(["node", nextCli, "start", "--hostname", "127.0.0.1", "--port", "0"], {
+    cwd: frontendDir, env, stdout: "pipe", stderr: "inherit",
+  });
+  return frontendOrigin(frontend);
+}
+
+async function stopFrontend() {
+  frontend?.kill();
+  await frontend?.exited;
+}
+
+function get(url) {
+  return fetch(url, { redirect: "error", signal: AbortSignal.timeout(20_000) });
+}
+
 let frontend;
 try {
   const build = Bun.spawn(["node", nextCli, "build"], {
@@ -72,31 +96,49 @@ try {
   });
   assert.equal(await build.exited, 0, "Next.js build failed");
 
-  frontend = Bun.spawn(["node", nextCli, "start", "--hostname", "127.0.0.1", "--port", "0"], {
-    cwd: frontendDir, env, stdout: "pipe", stderr: "inherit",
-  });
-  const origin = await frontendOrigin(frontend);
+  let origin = await startFrontend();
   const probes = [
-    { repo: "unavailable", text: "Something went wrong", hasRelease: false },
-    { repo: "no-release", text: "No releases yet", hasRelease: false },
-    { repo: "empty-assets", text: release.tag_name, hasRelease: false },
-    { repo: "healthy", text: release.tag_name, hasRelease: true },
+    { path: `${owner}/unavailable`, status: 500, text: "Couldn&#x27;t load this page" },
+    { path: `${owner}/no-release`, status: 404, text: "No releases yet" },
+    { path: `p/${owner}/healthy/v0-typo`, status: 404, text: "Release not found" },
+    { path: `${owner}/empty-assets`, status: 200, text: release.tag_name },
+    { path: `${owner}/healthy`, status: 200, text: release.tag_name, hasRelease: true },
   ];
 
-  for (const { repo, text, hasRelease } of probes) {
-    const slug = `${owner}/${repo}`;
-    const response = await fetch(`${origin}/${slug}`, {
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-    });
-    assert.equal(response.status, 200, `${slug} should render a page`);
+  for (const { path, status, text, hasRelease = false } of probes) {
+    const response = await get(`${origin}/${path}`);
+    assert.equal(response.status, status, `${path} status`);
     const html = await response.text();
-    assert.ok(html.includes(text), `${slug} should render ${text}`);
-    assert.equal(html.includes(`data-yatko-release="${slug}"`), hasRelease, `${slug} release signal`);
-    console.log(`Passed /${slug}`);
+    assert.ok(html.includes(text), `${path} should render ${text}`);
+    assert.equal(html.includes(`data-yatko-release="${path}"`), hasRelease, `${path} release signal`);
+    assert.equal(/<meta name="robots" content="noindex"/.test(html), status === 404, `${path} noindex`);
+    console.log(`Passed /${path}`);
   }
+
+  const callsBefore = backendCalls;
+  for (const path of ["wp-content/setup.php", "bad_owner/repo"]) {
+    assert.equal((await get(`${origin}/${path}`)).status, 404, `${path} status`);
+  }
+  assert.equal(backendCalls, callsBefore, "impossible repos must not reach the backend");
+  console.log("Passed scanner paths");
+
+  // After a restart without fetch cache the stored page counts as stale, so the
+  // next visit regenerates it. With the backend down it must stay as it was.
+  await stopFrontend();
+  await rm(new URL("../.next/cache/fetch-cache", import.meta.url), { recursive: true, force: true });
+  outage = true;
+  origin = await startFrontend();
+  await Bun.sleep(1_100);
+  const callsBeforeOutage = backendCalls;
+  for (let visit = 0; visit < 3; visit++) {
+    const response = await get(`${origin}/${owner}/healthy`);
+    assert.equal(response.status, 200, "cached page during an outage");
+    assert.ok((await response.text()).includes(`data-yatko-release="${owner}/healthy"`), "outage must not replace a good page");
+    await Bun.sleep(500);
+  }
+  assert.ok(backendCalls > callsBeforeOutage, "the outage check must attempt a regeneration");
+  console.log("Passed backend outage");
 } finally {
-  frontend?.kill();
+  await stopFrontend();
   backend.stop(true);
-  await frontend?.exited;
 }

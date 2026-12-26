@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { EXAMPLE_REPOS } from "@/lib/example-repos";
 import {
   releasePageMetadata,
   renderReleasePage,
 } from "../release-route";
+import { tagFromParams } from "../tag-path";
 
 type Props = {
   params: Promise<{ owner: string; repo: string; version?: string[] }>;
@@ -21,19 +21,12 @@ type Props = {
  *
  *  `generateStaticParams` is required for App Router ISR on dynamic segments —
  *  `revalidate` alone still leaves the route fully dynamic (`private, no-store`).
- *  Seed homepage examples; unknown owner/repo paths still generate on demand
- *  (`dynamicParams` default true). */
+ *  It returns no paths: every page generates on demand, because a build cannot
+ *  rely on the backend being reachable. */
 export const revalidate = 3600;
 
 export function generateStaticParams() {
-  // Latest release only (no version segment). Version pins stay on-demand.
-  return EXAMPLE_REPOS.map(({ owner, repo }) => ({ owner, repo }));
-}
-
-function versionFromParams(version: string[] | undefined): string | undefined {
-  if (!version || version.length === 0) return undefined;
-  // Tags may contain `/` (e.g. `pkg/v1.0`); join catch-all segments.
-  return version.join("/");
+  return [];
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -41,7 +34,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return releasePageMetadata({
     owner,
     repo,
-    version: versionFromParams(versionSegments),
+    version: tagFromParams(versionSegments),
   });
 }
 
@@ -50,6 +43,6 @@ export default async function ReleasePage({ params }: Props) {
   return renderReleasePage({
     owner,
     repo,
-    version: versionFromParams(versionSegments),
+    version: tagFromParams(versionSegments),
   });
 }

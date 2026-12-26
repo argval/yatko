@@ -1,20 +1,26 @@
 import type { Metadata } from "next";
 import { ReleasePageBody } from "./release-page";
-import { getChecksums, getReadme, getRelease, getReleases, getRepoMeta } from "./backend";
-import { ReleaseError } from "./release-error";
-import { NotFoundCard } from "./not-found";
+import {
+  digestChecksums,
+  getChecksums,
+  getReadme,
+  getRelease,
+  getReleases,
+  getRepoMeta,
+  reportOptionalFailure,
+} from "./backend";
+import { NotFoundStatus } from "./not-found-status";
+import { ReleaseMissing } from "./release-missing";
 import { JsonLd } from "@/components/json-ld";
+import { REPO_NAME_RE, REPO_OWNER_RE } from "@/lib/repo-name";
 import { SITE_URL } from "@/lib/site";
 
-export function releasePageMetadata({
-  owner,
-  repo,
-  version,
-}: {
-  owner: string;
-  repo: string;
-  version?: string;
-}): Metadata {
+type ReleaseTarget = { owner: string; repo: string; version?: string };
+
+/** How long the page waits for optional data after the release has arrived. */
+const OPTIONAL_GRACE_MS = 2_000;
+
+export function releasePageMetadata({ owner, repo, version }: ReleaseTarget): Metadata {
   const title = version
     ? `Download ${owner}/${repo} ${version}`
     : `Download ${owner}/${repo}`;
@@ -57,39 +63,38 @@ export function releasePageMetadata({
   };
 }
 
+/** Optional data may fail or be late; the page then uses the fallback and refreshes soon. */
+async function optional<T>(data: Promise<T>, release: Promise<unknown>, fallback: T): Promise<T> {
+  const deadline = release.then(async () => {
+    await new Promise((resolve) => setTimeout(resolve, OPTIONAL_GRACE_MS));
+    throw new Error(`not ready ${OPTIONAL_GRACE_MS} ms after the release`);
+  });
+  try {
+    return await Promise.race([data, deadline]);
+  } catch (error) {
+    await reportOptionalFailure(error);
+    return fallback;
+  }
+}
+
 /** Shared load + error branching for latest and version-pinned release pages. */
-export async function renderReleasePage({
-  owner,
-  repo,
-  version,
-}: {
-  owner: string;
-  repo: string;
-  version?: string;
-}) {
+export async function renderReleasePage(target: ReleaseTarget) {
+  const { owner, repo, version } = target;
+  // Impossible names never reach the backend.
+  if (!REPO_OWNER_RE.test(owner) || !REPO_NAME_RE.test(repo)) {
+    return <NotFoundStatus card={<ReleaseMissing {...target} reason="repo" />} />;
+  }
   const releasePromise = getRelease(owner, repo, version);
-  // README only needs owner/repo — overlap with release fetch.
-  const readmePromise = getReadme(owner, repo);
+  // These need only owner/repo, so they overlap with the release lookup.
+  const readmePromise = optional(getReadme(owner, repo), releasePromise, "");
+  const repoMetaPromise = optional(getRepoMeta(owner, repo), releasePromise, null);
+  const releasesPromise = optional(getReleases(owner, repo), releasePromise, []);
 
   const result = await releasePromise;
-  if (!result.ok) {
-    // readmePromise may still settle unused — fine on error paths.
-    return result.notFound ? (
-      <NotFoundCard owner={owner} repo={repo} repoExists={result.repoExists} />
-    ) : (
-      <ReleaseError
-        message={result.message}
-        owner={owner}
-        repo={repo}
-        version={version}
-      />
-    );
-  }
-  // Repo metadata, version list, and checksums are all non-critical.
-  const repoMetaPromise = getRepoMeta(owner, repo);
-  const releasesPromise = getReleases(owner, repo);
-  const checksumsPromise = getChecksums(result.data.assets);
+  if (!result.ok) return <NotFoundStatus card={<ReleaseMissing {...target} reason={result.reason} />} />;
+
   const release = result.data;
+  const checksumsPromise = optional(getChecksums(release.assets), releasePromise, digestChecksums(release.assets));
   return (
     <>
       <JsonLd

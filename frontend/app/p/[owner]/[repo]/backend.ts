@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import type { ReleaseData, ReleaseSummary, RepoMeta } from "./release-page";
 import {
   checksumFilename,
@@ -6,165 +7,150 @@ import {
   parseChecksumText,
 } from "./parse-checksums";
 import type { Asset } from "./platform-utils";
+import { encodeTag } from "./tag-path";
 import {
   BACKEND_FETCH_REVALIDATE_SECONDS,
   BACKEND_FETCH_TIMEOUT_MS,
   BACKEND_RELEASE_TIMEOUT_MS,
   BACKEND_URL,
+  backendHeaders,
 } from "@/lib/backend-env";
 
-export type ReleaseResult =
-  | { ok: true; data: ReleaseData }
-  | { ok: false; notFound: true; repoExists: boolean }
-  | { ok: false; notFound?: false; message: string };
+export type MissingReason = "repo" | "releases" | "version" | "forbidden";
+export type ReleaseResult = { ok: true; data: ReleaseData } | { ok: false; reason: MissingReason };
 
 const MAX_CHECKSUM_FILE_BYTES = 1 << 20;
+const SHA256_DIGEST_RE = /^sha256:([a-f0-9]{64})$/i;
 
-function backendFetch(path: string, timeoutMs = BACKEND_FETCH_TIMEOUT_MS): Promise<Response> {
-  return fetch(`${BACKEND_URL}${path}`, {
+/**
+ * GET with a hard deadline that covers the body too. The timer races the
+ * request because Next drops the abort signal when it refreshes a stale entry.
+ */
+async function cachedGet(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; text: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs} ms`)), timeoutMs);
+  });
+  const request = fetch(url, {
+    ...init,
     next: { revalidate: BACKEND_FETCH_REVALIDATE_SECONDS },
     signal: AbortSignal.timeout(timeoutMs),
-  });
+  }).then(async (res) => ({ status: res.status, text: await res.text() }));
+  try {
+    return await Promise.race([request, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-// Returns a result instead of throwing for expected/recoverable failures:
-// Next.js redacts thrown Server Component error messages in production
-// (replaced with a generic "digest" page), so an inline result is the only
-// way to surface the specific message to the user. 404 is also returned
-// inline (rather than via notFound()) so the caller still has owner/repo
-// to link to the GitHub repo page.
+function backendGet(path: string, timeoutMs = BACKEND_FETCH_TIMEOUT_MS) {
+  // The secret header must not follow a redirect to another host.
+  return cachedGet(`${BACKEND_URL}${path}`, { headers: backendHeaders(), redirect: "error" }, timeoutMs);
+}
+
+/** Load optional JSON. Throws on any failure so the caller can use a fallback. */
+async function optionalJson(path: string): Promise<unknown> {
+  const { status, text } = await backendGet(path);
+  if (status !== 200) throw new Error(`${path} answered ${status}`);
+  return JSON.parse(text);
+}
+
+/**
+ * Load the release. A missing release is a normal result.
+ * Temporary failures (network, 429, 5xx) throw: Next then keeps the last good
+ * cached page, and shows error.tsx when there is none.
+ */
 export async function getRelease(owner: string, repo: string, version?: string): Promise<ReleaseResult> {
-  const path = version
-    ? `/api/release/${owner}/${repo}/${version}`
-    : `/api/release/${owner}/${repo}`;
-  let res: Response;
-  try {
-    res = await backendFetch(path, BACKEND_RELEASE_TIMEOUT_MS);
-  } catch {
-    return { ok: false, message: "Couldn't reach the download service. Try again in a moment." };
-  }
-  if (res.status === 404) {
-    // Backend sets reason: "no_releases" when the repo exists but has never
-    // published a release - distinct from the repo/owner not existing at all.
-    let repoExists = false;
-    try {
-      const body: unknown = await res.json();
-      repoExists =
-        typeof body === "object" && body !== null && "reason" in body && body.reason === "no_releases";
-    } catch {
-      // keep repoExists false
-    }
-    return { ok: false, notFound: true, repoExists };
-  }
-  if (res.status === 403) return { ok: false, message: "This repository is private or you don't have access." };
-  if (res.status === 429) {
-    // Distinguish per-IP HTTP throttle vs GitHub quota using the backend
-    // error body; fall back to a neutral message when the body isn't usable.
-    let message = "Too many requests. Try again in a minute.";
-    try {
-      const body: unknown = await res.json();
-      if (
-        typeof body === "object" &&
-        body !== null &&
-        "error" in body &&
-        typeof body.error === "string" &&
-        body.error.toLowerCase().includes("github")
-      ) {
-        message = "GitHub API rate limit exceeded. Try again in a minute.";
-      }
-    } catch {
-      // keep neutral message
-    }
-    return { ok: false, message };
-  }
-  if (!res.ok) return { ok: false, message: "Couldn't reach the download service. Try again in a moment." };
-  try {
-    return { ok: true, data: await res.json() };
-  } catch {
-    return { ok: false, message: "Couldn't reach the download service. Try again in a moment." };
-  }
+  const path = `/api/release/${owner}/${repo}${version ? `/${encodeTag(version)}` : ""}`;
+  const { status, text } = await backendGet(path, BACKEND_RELEASE_TIMEOUT_MS);
+  if (status === 200) return { ok: true, data: JSON.parse(text) };
+  if (status === 403) return { ok: false, reason: "forbidden" };
+  if (status !== 404) throw new Error(`${path} answered ${status}`);
+  // The backend sends reason "no_releases" when the repo exists but the
+  // requested (or any) release does not.
+  const body: unknown = JSON.parse(text);
+  const repoExists = typeof body === "object" && body !== null && "reason" in body && body.reason === "no_releases";
+  return { ok: false, reason: !repoExists ? "repo" : version ? "version" : "releases" };
 }
 
-// Version list for the selector/pre-release toggle - non-critical, so a
-// failure here degrades to "no other versions" instead of failing the page.
+/** Release pages live for an hour. One with missing optional data is rebuilt after a minute. */
+const shortenPageLife = unstable_cache(async () => null, ["incomplete-release-page"], { revalidate: 60 });
+
+/** Report failed optional data and let the page refresh soon instead of failing. */
+export async function reportOptionalFailure(error: unknown): Promise<void> {
+  console.warn("optional release data failed:", error instanceof Error ? error.message : error);
+  await shortenPageLife();
+}
+
+/** Version list for the selector and the pre-release toggle. */
 export async function getReleases(owner: string, repo: string): Promise<ReleaseSummary[]> {
-  try {
-    const res = await backendFetch(`/api/releases/${owner}/${repo}`);
-    if (!res.ok) return [];
-    return await res.json();
-  } catch {
-    return [];
-  }
+  const body = await optionalJson(`/api/releases/${owner}/${repo}`);
+  return Array.isArray(body) ? body : [];
 }
 
 export async function getRepoMeta(owner: string, repo: string): Promise<RepoMeta | null> {
-  try {
-    const res = await backendFetch(`/api/repo/${owner}/${repo}`);
-    if (!res.ok) return null;
-    const body: unknown = await res.json();
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      "description" in body &&
-      typeof body.description === "string" &&
-      "avatar_url" in body &&
-      typeof body.avatar_url === "string" &&
-      "stars" in body &&
-      typeof body.stars === "number"
-    ) {
-      return {
-        description: body.description,
-        avatar_url: body.avatar_url,
-        stars: body.stars,
-      };
-    }
-    return null;
-  } catch {
-    return null;
+  const body = await optionalJson(`/api/repo/${owner}/${repo}`);
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "description" in body &&
+    typeof body.description === "string" &&
+    "avatar_url" in body &&
+    typeof body.avatar_url === "string" &&
+    "stars" in body &&
+    typeof body.stars === "number"
+  ) {
+    return {
+      description: body.description,
+      avatar_url: body.avatar_url,
+      stars: body.stars,
+    };
   }
+  return null;
 }
 
-// README is fetched separately so /api/release (download CTA) isn't blocked by
-// a large document. Empty string on any failure — install commands / About just hide.
+/** README, fetched apart from /api/release so a large file cannot block the download button. */
 export async function getReadme(owner: string, repo: string): Promise<string> {
-  try {
-    const res = await backendFetch(`/api/readme/${owner}/${repo}`);
-    if (!res.ok) return "";
-    const body: unknown = await res.json();
-    if (typeof body === "object" && body !== null && "readme" in body && typeof body.readme === "string") {
-      return body.readme;
-    }
-    return "";
-  } catch {
-    return "";
+  const body = await optionalJson(`/api/readme/${owner}/${repo}`);
+  if (typeof body === "object" && body !== null && "readme" in body && typeof body.readme === "string") {
+    return body.readme;
   }
+  return "";
 }
 
-// Resolves release SHA256 manifests and sidecars into a filename -> hash map.
+/** SHA-256 hashes that GitHub itself reports for release files, by filename. */
+export function digestChecksums(assets: Asset[]): Record<string, string> {
+  const checksums: Record<string, string> = {};
+  for (const asset of assets) {
+    const hash = SHA256_DIGEST_RE.exec(asset.digest ?? "")?.[1];
+    if (hash) checksums[checksumFilename(asset.name)] = hash.toLowerCase();
+  }
+  return checksums;
+}
+
+/** Digest hashes, plus published checksum files when a release file has no digest. */
 export async function getChecksums(assets: Asset[]): Promise<Record<string, string>> {
-  const candidates = findChecksumAssets(assets).filter((asset) => asset.size <= MAX_CHECKSUM_FILE_BYTES);
+  const checksums = digestChecksums(assets);
+  const files = findChecksumAssets(assets);
   const assetNames = new Set(assets.map((asset) => checksumFilename(asset.name)));
+  const complete = assets.every((asset) => files.includes(asset) || checksums[checksumFilename(asset.name)]);
+  if (complete) return checksums;
+
   const manifests = await Promise.all(
-    candidates.map(async (asset) => {
+    files.filter((asset) => asset.size <= MAX_CHECKSUM_FILE_BYTES).map(async (asset) => {
       try {
-        const res = await fetch(asset.browser_download_url, {
-          next: { revalidate: BACKEND_FETCH_REVALIDATE_SECONDS },
-          signal: AbortSignal.timeout(BACKEND_FETCH_TIMEOUT_MS),
-        });
-        if (!res.ok) return {};
-        return parseChecksumText(await res.text(), checksumSidecarTarget(asset.name));
-      } catch {
+        const { status, text } = await cachedGet(asset.browser_download_url, {}, BACKEND_FETCH_TIMEOUT_MS);
+        if (status !== 200) throw new Error(`checksum file ${asset.name} answered ${status}`);
+        return parseChecksumText(text, checksumSidecarTarget(asset.name));
+      } catch (error) {
+        await reportOptionalFailure(error);
         return {};
       }
     }),
   );
-
-  const checksums: Record<string, string> = {};
   for (const manifest of manifests) {
     for (const [filename, hash] of Object.entries(manifest)) {
-      if (assetNames.has(filename) && checksums[filename] === undefined) {
-        checksums[filename] = hash;
-      }
+      if (assetNames.has(filename)) checksums[filename] ??= hash;
     }
   }
   return checksums;

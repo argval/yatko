@@ -21,7 +21,7 @@ const TOC = [
 
 const ROUTES = [
   ["/{owner}/{repo}", "Landing page with a download button for the visitor's platform"],
-  ["/dl/{owner}/{repo}", "302 redirect straight to the right release file"],
+  ["/dl/{owner}/{repo}", "302 redirect to the matching release file, or to the GitHub release page if no match is certain"],
   ["/dl/{owner}/{repo}/{tag}", "Same, for a specific release tag"],
   ["/code/{owner}/{repo}", "Source code ZIP of the default branch (?tag= pins a release)"],
   ["/api/link/{owner}/{repo}", "JSON with the chosen file's URL, name, size, platform and arch"],

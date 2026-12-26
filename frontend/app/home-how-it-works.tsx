@@ -7,7 +7,7 @@ const STEPS = [
   {
     title: "Link straight to the file",
     path: "yatko.app/dl/owner/repo",
-    body: "Starts the right download at once. Good for buttons and READMEs.",
+    body: "Redirects to the file that matches the visitor's computer. If Yatko cannot tell which file fits, it opens the GitHub release page.",
   },
   {
     title: "Use the API in scripts",

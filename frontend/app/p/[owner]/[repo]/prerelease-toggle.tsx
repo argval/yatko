@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import type { ReleaseSummary } from "./release-page";
+import { releasePath } from "./tag-path";
 
 export function PrereleaseToggle({
   owner,
@@ -20,7 +21,7 @@ export function PrereleaseToggle({
   if (!hasPrereleases && !isCurrentPrerelease) return null;
 
   const pre = releases.find((r) => r.prerelease);
-  const preHref = pre ? `/p/${owner}/${repo}/${pre.tag_name}` : null;
+  const preHref = pre ? releasePath(owner, repo, pre.tag_name) : null;
   const latestHref = `/${owner}/${repo}`;
 
   function handleToggle(e: React.ChangeEvent<HTMLInputElement>) {

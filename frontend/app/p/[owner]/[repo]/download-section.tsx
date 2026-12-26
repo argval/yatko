@@ -8,6 +8,7 @@ import {
   downloadLinkPath,
   fetchReleasePick,
   latestLinkPath,
+  PICK_ERROR,
   pickFromReleaseTable,
   type LinkPick,
 } from "./link-decision";
@@ -21,6 +22,7 @@ export function DownloadSection({
   assets,
   picks,
   tagName,
+  githubUrl,
   publishedDate,
   checksumsPromise,
 }: {
@@ -29,6 +31,8 @@ export function DownloadSection({
   assets: Asset[];
   picks?: Record<string, LinkPick>;
   tagName: string;
+  /** This release on GitHub. */
+  githubUrl: string;
   publishedDate: string;
   checksumsPromise: Promise<Record<string, string>>;
 }) {
@@ -56,7 +60,7 @@ export function DownloadSection({
       .catch((err: unknown) => {
         if (cancelled) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setFetchedPick({ path: fetchPath, pick: null });
+        setFetchedPick({ path: fetchPath, pick: PICK_ERROR });
       });
     return () => {
       cancelled = true;
@@ -105,6 +109,7 @@ export function DownloadSection({
         primaryAsset={primaryAsset}
         hasAssets={assets.length > 0}
         tagName={tagName}
+        githubUrl={githubUrl}
         decision={pick}
         visitorContext={detected.context}
       /> : <>

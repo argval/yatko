@@ -1,4 +1,5 @@
 import type { Arch, Asset, Platform } from "./platform-utils";
+import { encodeTag } from "./tag-path";
 import type { VisitorContext } from "./visitor-context";
 
 export type LinkPick = {
@@ -7,7 +8,8 @@ export type LinkPick = {
   size?: number;
   confidence?: string;
   reasons?: string[];
-  status?: "selected" | "incompatible" | "unknown" | "ambiguous";
+  /** "error" is set by this client when the picker could not answer (429, 5xx, network). */
+  status?: "selected" | "incompatible" | "unknown" | "ambiguous" | "error";
   alternatives?: { filename: string; url: string; size: number }[];
 };
 
@@ -39,7 +41,7 @@ function pickerPath(
   arch: Arch,
   context?: VisitorContext,
 ): string {
-  return `${prefix}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(tagName)}?${pickerQuery(platform, arch, context)}`;
+  return `${prefix}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeTag(tagName)}?${pickerQuery(platform, arch, context)}`;
 }
 
 /** Same-origin path for the Go picker JSON. Arch must be a query param — Mac ARM is often missing from the UA. */
@@ -134,10 +136,13 @@ export function assetFromLinkPick(assets: Asset[], pick: LinkPick | null | undef
 
 type LinkResult = { pick: LinkPick | null; version?: string };
 
+/** The picker gave no answer. This is not the same as "no compatible file". */
+export const PICK_ERROR: LinkPick = { status: "error" };
+
 /** Fetch a pick plus the release tag Go decided it for. */
 async function fetchLinkResult(path: string, signal?: AbortSignal): Promise<LinkResult> {
   const res = await fetch(path, { signal });
-  if (!res.ok && res.status !== 404 && res.status !== 409) return { pick: null };
+  if (!res.ok && res.status !== 404 && res.status !== 409) return { pick: PICK_ERROR };
   try {
     const body: unknown = await res.json();
     const pick = parseLinkPick(body);
@@ -145,7 +150,7 @@ async function fetchLinkResult(path: string, signal?: AbortSignal): Promise<Link
       typeof body.version === "string" ? body.version : undefined;
     return { pick: res.ok || (pick?.status && pick.status !== "selected") ? pick : null, version };
   } catch {
-    return { pick: null };
+    return { pick: PICK_ERROR };
   }
 }
 
@@ -173,6 +178,7 @@ export async function fetchReleasePick(path: string, latestPath: string, tagName
 
 /** Explain a server abstention without turning uncertain candidates into a recommendation. */
 export function downloadDecisionMessage(decision: LinkPick | null | undefined, platformLabel: string): string {
+  if (decision?.status === "error") return "Couldn't look up the file name. The button still picks a file, or choose one below.";
   if (decision?.status === "ambiguous") return "Several downloads may fit. Choose a file below.";
   if (decision?.status === "unknown") return "The download target is not confirmed. Choose a file below.";
   return `No compatible download found for ${platformLabel}. See all downloads below.`;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   assetFromLinkPick,
+  downloadDecisionMessage,
   downloadLinkPath,
   downloadRedirectPath,
   fetchLinkPick,
@@ -172,6 +173,22 @@ describe("fetchLinkPick", () => {
     } finally {
       globalThis.fetch = orig;
     }
+  });
+
+  test("tells a failed lookup apart from an abstention", async () => {
+    const orig = globalThis.fetch;
+    try {
+      for (const status of [429, 500, 502]) {
+        globalThis.fetch = (async () => Response.json({ error: "x" }, { status })) as unknown as typeof fetch;
+        expect(await fetchLinkPick("/api/link/x/y/v1")).toEqual({ status: "error" });
+      }
+      globalThis.fetch = (async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch;
+      expect(await fetchLinkPick("/api/link/x/y/v1")).toEqual({ status: "error" });
+    } finally {
+      globalThis.fetch = orig;
+    }
+    expect(assetFromLinkPick(assets, { status: "error" })).toBeNull();
+    expect(downloadDecisionMessage({ status: "error" }, "Linux")).not.toContain("No compatible");
   });
 
   test("parses a 200 payload", async () => {

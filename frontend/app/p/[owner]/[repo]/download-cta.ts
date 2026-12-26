@@ -7,9 +7,11 @@ export function downloadCta({
   arch,
   tagName,
   primaryAsset,
+  pickFailed = false,
   hasAssets,
   owner,
   repo,
+  githubUrl,
   visitorContext,
 }: {
   platform: Platform;
@@ -17,19 +19,22 @@ export function downloadCta({
   tagName: string;
   /** undefined = pick still in flight; null = Go abstained. */
   primaryAsset: Asset | null | undefined;
+  /** The picker did not answer. /dl decides again on click, so the link stays active. */
+  pickFailed?: boolean;
   hasAssets: boolean;
   owner: string;
   repo: string;
+  githubUrl: string;
   visitorContext?: VisitorContext;
 }): { href: string; label: string; external: boolean } {
   if (!hasAssets) {
     return {
-      href: `https://github.com/${owner}/${repo}/releases/latest`,
+      href: githubUrl,
       label: "View Release on GitHub",
       external: true,
     };
   }
-  if (primaryAsset === null) {
+  if (primaryAsset === null && !pickFailed) {
     return {
       href: "#downloads",
       label: "See all downloads",
@@ -40,7 +45,9 @@ export function downloadCta({
   // must not promise a platform build that may not exist.
   return {
     href: downloadRedirectPath(owner, repo, tagName, platform, arch, primaryAsset?.name, visitorContext),
-    label: primaryAsset ? `Download for ${platformLabels[platform]}` : "Finding your download…",
+    label: primaryAsset
+      ? `Download for ${platformLabels[platform]}`
+      : pickFailed ? "Download" : "Finding your download…",
     external: false,
   };
 }

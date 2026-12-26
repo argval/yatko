@@ -11,6 +11,7 @@ import { RepoMarkdown } from "./markdown";
 import { extractInstallCommands } from "./extract-install-commands";
 import { BackToYatko } from "@/components/back-to-yatko";
 import type { Asset } from "./platform-utils";
+import { encodeTag } from "./tag-path";
 
 export type ReleasePick = {
   filename: string;
@@ -130,6 +131,7 @@ export function ReleasePageBody({
               assets={release.assets}
               picks={release.picks}
               tagName={release.tag_name}
+              githubUrl={release.html_url || `https://github.com/${owner}/${repo}/releases/tag/${encodeTag(release.tag_name)}`}
               publishedDate={publishedDate}
               checksumsPromise={checksumsPromise}
             />

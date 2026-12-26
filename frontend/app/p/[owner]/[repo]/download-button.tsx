@@ -14,6 +14,7 @@ export function DownloadButton({
   primaryAsset,
   hasAssets,
   tagName,
+  githubUrl,
   decision,
   visitorContext,
 }: {
@@ -24,6 +25,7 @@ export function DownloadButton({
   primaryAsset: Asset | null | undefined;
   hasAssets: boolean;
   tagName: string;
+  githubUrl: string;
   decision?: LinkPick | null;
   visitorContext?: VisitorContext;
 }) {
@@ -32,9 +34,11 @@ export function DownloadButton({
     arch,
     tagName,
     primaryAsset,
+    pickFailed: decision?.status === "error",
     hasAssets,
     owner,
     repo,
+    githubUrl,
     visitorContext,
   });
 

@@ -599,18 +599,25 @@ func validChoice(a answer, options []string) error {
 	if len(a.Probabilities) != len(options) {
 		return fmt.Errorf("jev: malformed response: %d probabilities for %d options", len(a.Probabilities), len(options))
 	}
-	sum, top := 0.0, 0.0
+	sum, top, nonZero := 0.0, 0.0, 0
 	for _, o := range options {
 		p, ok := a.Probabilities[o]
 		if !ok || !unit(p) {
 			return fmt.Errorf("jev: malformed response: bad probability for %q", o)
 		}
 		sum += p
+		if p > 0 {
+			nonZero++
+		}
 		top = max(top, p)
+	}
+	rounded := len(options)
+	if sum > 1 { // zeros can hide lost mass, but never add any
+		rounded = nonZero
 	}
 	p, ok := a.Probabilities[a.Choice]
 	switch {
-	case math.Abs(sum-1) > max(0.02, 0.005*float64(len(options))):
+	case math.Abs(sum-1) > max(0.02, 0.005*float64(rounded)):
 		return fmt.Errorf("jev: malformed response: probabilities sum to %.3f", sum)
 	case !ok:
 		return fmt.Errorf("jev: malformed response: choice %q was not offered", a.Choice)

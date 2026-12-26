@@ -999,6 +999,88 @@
         "tool-windows-amd64.zip"
       ],
       "expected": "tool-windows-amd64.zip"
+    },
+    {
+      "name": "unlabelled-dmg-serves-unknown-mac-cpu",
+      "platform": "macos",
+      "arch": "",
+      "assets": [
+        "Joplin-3.7.21.dmg",
+        "Joplin-3.7.21-arm64.dmg"
+      ],
+      "expected": "Joplin-3.7.21.dmg"
+    },
+    {
+      "name": "side-product-dmg-gets-no-universal-bonus",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "App-1.0.dmg",
+        "App-1.0-arm64.dmg",
+        "AppHelper-1.0.dmg"
+      ],
+      "expected": null
+    },
+    {
+      "name": "legacy-dmg-gets-no-universal-bonus",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "App-1.0.dmg",
+        "App-1.0-arm64.dmg",
+        "App-1.0-legacy.dmg"
+      ],
+      "expected": null
+    },
+    {
+      "name": "x8664-is-intel",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "App-macos-x8664.dmg",
+        "App-macos-arm64.dmg"
+      ],
+      "expected": "App-macos-x8664.dmg"
+    },
+    {
+      "name": "apple-silicon-words-serve-arm64",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "App_Intel.dmg",
+        "App_Apple_Silicon.dmg"
+      ],
+      "expected": "App_Apple_Silicon.dmg"
+    },
+    {
+      "name": "apple-silicon-words-not-for-intel",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "App_Intel.dmg",
+        "App_Apple_Silicon.dmg"
+      ],
+      "expected": "App_Intel.dmg"
+    },
+    {
+      "name": "src-tool-beside-main-program",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "src-linux-amd64.tar.gz",
+        "app-linux-amd64.tar.gz"
+      ],
+      "expected": "app-linux-amd64.tar.gz"
+    },
+    {
+      "name": "wasm-build-beside-main-program",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-wasm-linux-x64.tar.gz",
+        "tool-linux-x64.tar.gz"
+      ],
+      "expected": "tool-linux-x64.tar.gz"
     }
   ]
 }

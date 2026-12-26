@@ -206,13 +206,14 @@ type prepared struct {
 	candidates  []github.Asset
 	describable []github.Asset
 	immediate   *picker.AssetDecision
+	narrowed    bool // an unlabelled DMG was read as Intel (picker.WithSiblingCPUs)
 }
 
 func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Platform, arch picker.Arch, opts picker.PickOpts) (prepared, error) {
 	if _, ok := osNames[platform]; !ok {
 		return prepared{immediate: &picker.AssetDecision{Status: "unknown", Confidence: picker.ConfidenceLow, Reasons: []string{"jev: operating system unknown"}}}, nil
 	}
-	assets = picker.WithSiblingCPUs(assets)
+	assets, narrowed := picker.WithSiblingCPUs(assets, arch)
 	var candidates []github.Asset
 	unverified := false
 	for _, a := range assets {
@@ -282,7 +283,7 @@ func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Pla
 	if opts.ProductDescription != "" {
 		state["product"] = opts.ProductDescription
 	}
-	return prepared{repo: repo, state: state, candidates: candidates, describable: describable}, nil
+	return prepared{repo: repo, state: state, candidates: candidates, describable: describable, narrowed: narrowed}, nil
 }
 
 // describableAssets is every real program in the release, whatever the visitor,
@@ -436,7 +437,9 @@ func (c *Client) run(ctx context.Context, p prepared, platform picker.Platform, 
 		if !ok {
 			return picker.AssetDecision{}, Usage{}, fmt.Errorf("jev: no attributes for candidate %q", a.Name)
 		}
-		all = append(all, judge(at, a, platform, arch, opts))
+		j := judge(at, a, platform, arch, opts)
+		j.universal = j.universal && !(p.narrowed && picker.FactsForAsset(a).AssumedUniversal)
+		all = append(all, j)
 	}
 	pool := runnable(all)
 	if len(pool) == 0 {

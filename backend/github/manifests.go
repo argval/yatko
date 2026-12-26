@@ -149,9 +149,8 @@ func (c *Client) downloadManifest(ctx context.Context, a Asset, limit int64) ([]
 	return data, nil
 }
 
-// mergeManifestFact combines facts for one asset from several manifests and
-// records a conflict when they name different platforms or roles. Each fact adds
-// evidence, so the evidence cap also bounds targets and conflicts.
+// mergeManifestFact records conflicts across manifests. Distinct targets can
+// have identical clipped evidence, so each list needs a separate bound.
 func mergeManifestFact(out map[string]ArtifactMetadata, name string, fact ArtifactMetadata) {
 	for i := range fact.Evidence {
 		fact.Evidence[i].Value = clip(fact.Evidence[i].Value)
@@ -161,7 +160,9 @@ func mergeManifestFact(out map[string]ArtifactMetadata, name string, fact Artifa
 		out[name] = fact
 		return
 	}
-	if evidenceFull(&have) {
+	if evidenceFull(&have) || len(have.Targets) >= maxEvidence {
+		have.TargetsPartial = true
+		out[name] = have
 		return
 	}
 	if p, q := manifestPlatforms(have), manifestPlatforms(fact); len(p) > 0 && len(q) > 0 && !slices.Equal(p, q) {
@@ -367,8 +368,18 @@ func parseElectronUpdate(source string, data []byte, target ArtifactTarget, inv 
 	}()
 	// Update files need no YAML references and little nesting. Reject both before
 	// decoding: expansion and nesting make its work grow faster than the input.
-	flow, entries := 0, 0
+	var indents []int
+	flow, entries, line := 0, 0, 0
 	for _, tok := range lexer.Tokenize(string(data)) {
+		if tok.Position.Line != line {
+			line = tok.Position.Line
+			indent := tok.Position.IndentNum
+			for len(indents) > 0 && indents[len(indents)-1] >= indent {
+				indents = indents[:len(indents)-1]
+			}
+			indents = append(indents, indent)
+			entries = 0
+		}
 		if tok.Type != token.SequenceEntryType {
 			entries = 0
 		}
@@ -382,7 +393,7 @@ func parseElectronUpdate(source string, data []byte, target ArtifactTarget, inv 
 		case token.SequenceEntryType:
 			entries++ // "- - -" nests on one line
 		}
-		if flow > maxYAMLDepth || entries > maxYAMLDepth {
+		if len(indents) > maxYAMLDepth || flow > maxYAMLDepth || entries > maxYAMLDepth {
 			return nil, fmt.Errorf("%w: YAML nesting is too deep", ErrMalformedArtifact)
 		}
 	}

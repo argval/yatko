@@ -113,10 +113,8 @@ func zstdErr(err error) error {
 // newXZReader decodes an .xz stream's LZMA2-only blocks. It parses the
 // container itself because the xz package allocates whatever dictionary the
 // header declares; here the dictionary is clamped to decoderDictMax.
-func newXZReader(r io.Reader) (io.Reader, error) { return newXZReaderDict(r, decoderDictMax) }
-
-func newXZReaderDict(r io.Reader, maxDict int64) (io.Reader, error) {
-	x := &xzReader{r: &countingReader{r: bufio.NewReader(r)}, maxDict: maxDict}
+func newXZReader(r io.Reader) (io.Reader, error) {
+	x := &xzReader{r: &countingReader{r: bufio.NewReader(r)}}
 	var h [12]byte
 	if _, err := io.ReadFull(x.r, h[:]); err != nil {
 		return nil, fmt.Errorf("%w: xz stream header: %v", ErrMalformedArtifact, err)
@@ -141,7 +139,6 @@ func newXZReaderDict(r io.Reader, maxDict int64) (io.Reader, error) {
 // ponytail: single stream only; multi-stream .xz files end at the first index.
 type xzReader struct {
 	r        *countingReader
-	maxDict  int64
 	blocks   int
 	check    int
 	block    io.Reader
@@ -160,7 +157,7 @@ func (x *xzReader) Read(p []byte) (int, error) {
 		case err != nil && x.clamped:
 			// A clamped dictionary cannot tell corrupt data from a match
 			// distance we chose not to support.
-			x.err = fmt.Errorf("%w: xz dictionary over %d bytes: %v", errUnsupportedCodec, x.maxDict, err)
+			x.err = fmt.Errorf("%w: xz dictionary over %d bytes: %v", errUnsupportedCodec, decoderDictMax, err)
 		case err != nil:
 			x.err = err
 		}
@@ -220,7 +217,7 @@ func (x *xzReader) nextBlock() error {
 	if err != nil {
 		return fmt.Errorf("%w: xz: %v", ErrMalformedArtifact, err)
 	}
-	limit := clampDict(int64(dict), uncompressed, x.maxDict)
+	limit := clampDict(int64(dict), uncompressed, decoderDictMax)
 	x.clamped = int64(dict) > limit && (uncompressed < 0 || uncompressed > limit)
 	x.start = x.r.n
 	x.block, err = lzma.Reader2Config{DictCap: int(limit)}.NewReader2(x.r)

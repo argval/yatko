@@ -31,6 +31,9 @@ func TestClassifyNumbersAreNotCPUs(t *testing.T) {
 		{"App Apple Silicon.dmg", []Arch{ARM64}},
 		{"App_Intel.dmg", []Arch{AMD64}},
 		{"Apple-Music-Player.dmg", nil},
+		{"apple-silicon-monitor-linux-x64.zip", []Arch{AMD64}},
+		{"Apple_Silicon_Monitor_win.exe", nil},
+		{"Apple-Silicon-Monitor-x64.dmg", []Arch{AMD64}},
 	} {
 		if got := Classify(tc.name).Arches; !slices.Equal(got, tc.want) {
 			t.Errorf("%s: arches = %v, want %v", tc.name, got, tc.want)

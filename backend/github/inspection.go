@@ -129,7 +129,7 @@ func inspectorFor(name string) func(*remoteFile, *ArtifactMetadata) error {
 	case strings.HasSuffix(name, ".zst"):
 		return inspectZstd
 	case strings.HasSuffix(name, ".7z"):
-		return inspect7z
+		return nil // no reader; without this case "7z" would pass for a version suffix
 	case strings.HasSuffix(name, ".rpm"):
 		return inspectRPM
 	case strings.HasSuffix(name, ".msi"):

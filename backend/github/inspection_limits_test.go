@@ -137,6 +137,16 @@ func TestInspectionPanicBecomesMalformed(t *testing.T) {
 	}
 }
 
+// 7z has no shallow reader. It must be reported as unsupported, without a
+// download and without being taken for a raw binary with a version suffix.
+func TestSevenZipIsUnsupported(t *testing.T) {
+	s := newFakeDownloads(t)
+	m, err := s.client().InspectArtifact(context.Background(), s.add("App-Win.7Z", make([]byte, 4096)))
+	if err != nil || m.Status != "unsupported" || m.TargetsPartial || s.requests != 0 || Inspectable("App-Win.7Z") {
+		t.Fatalf("err=%v requests=%d metadata=%+v", err, s.requests, m)
+	}
+}
+
 // Bytes already downloaded must not keep a decoder running past the deadline.
 func TestInspectionStopsAtDeadlineOnCachedBytes(t *testing.T) {
 	s := newFakeDownloads(t)

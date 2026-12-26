@@ -1,27 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Metadata } from "next";
 import ReactMarkdown from "react-markdown";
 import { BackToYatko } from "@/components/back-to-yatko";
-import { SITE_NAME } from "@/lib/site";
+import { contentMetadata } from "@/components/content-page";
 
-const title = "Changelog";
-const description = "New features and fixes for Yatko’s GitHub release download pages.";
-const socialTitle = `${title} · ${SITE_NAME}`;
-
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: "/changelog" },
-  openGraph: {
-    title: socialTitle,
-    description,
-    type: "website",
-    siteName: SITE_NAME,
-    url: "/changelog",
-  },
-  twitter: { card: "summary_large_image", title: socialTitle, description },
-};
+export const metadata = contentMetadata(
+  "Changelog",
+  "New features and fixes for Yatko’s GitHub release download pages.",
+  "/changelog",
+);
 
 export default async function ChangelogPage() {
   const markdown = await readFile(join(process.cwd(), "CHANGELOG.md"), "utf8");

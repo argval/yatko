@@ -47,8 +47,8 @@ type Visitor struct {
 // An explicit platform/arch query-param always wins. Otherwise the UA is
 // parsed (including curl/wget triples like x86_64-apple-darwin). Opaque
 // browser UAs stay unknown; script/CLI clients (curl, wget, CI, AI agents)
-// default to linux/amd64 so a bare /dl/owner/repo is useful. The amd64 default
-// skips Android, where nearly every device is ARM.
+// default to linux/amd64 so a bare /dl/owner/repo is useful. Android and iOS
+// never get the amd64 default, or the CPU of a UA from another OS.
 func ResolveVisitor(platformParam, archParam, userAgent string, script bool) Visitor {
 	var v Visitor
 
@@ -85,9 +85,11 @@ func ResolveVisitor(platformParam, archParam, userAgent string, script bool) Vis
 	case "386", "x86", "i386":
 		v.Arch, v.ArchSource = X86, SourceQuery
 	default:
-		if a := DetectArch(userAgent); a != UnknownArch {
+		// A phone target chosen from a PC or by a script says nothing about its CPU.
+		mobile := v.Platform == Android || v.Platform == IOS
+		if a := DetectArch(userAgent); a != UnknownArch && (!mobile || DetectPlatform(userAgent) == v.Platform) {
 			v.Arch, v.ArchSource = a, SourceUA
-		} else if script && v.Platform != Android {
+		} else if script && !mobile {
 			v.Arch, v.ArchSource = AMD64, SourceDefault
 		} else {
 			v.Arch, v.ArchSource = UnknownArch, SourceUA

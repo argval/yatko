@@ -35,12 +35,12 @@ export default function GithubDownloadLinkGuide() {
       />
 
       <p>
-        A download link for a GitHub repository is a URL that starts a download without a click
+        A download link for a GitHub repository is a URL that leads to a file without a search
         through GitHub&apos;s pages. There are three kinds: a source code ZIP link
         (<code>github.com/owner/repo/archive/refs/heads/main.zip</code>), a link to one file in
         the latest release (<code>github.com/owner/repo/releases/latest/download/file.zip</code>),
-        and a Yatko link (<code>yatko.app/dl/owner/repo</code>) that picks the right release file
-        for the visitor&apos;s operating system and CPU. All three are free and need no account.
+        and a Yatko link (<code>yatko.app/owner/repo</code>) that opens a download page with the
+        release file for the visitor&apos;s operating system and CPU. All three are free and need no account.
       </p>
 
       <h2 id="zip">How do I link to a repository&apos;s source code ZIP?</h2>
@@ -65,11 +65,21 @@ export default function GithubDownloadLinkGuide() {
 
       <h2 id="any-os">How do I make one link for every OS?</h2>
       <p>
-        Replace <code>github.com</code> with <code>yatko.app/dl</code>:{" "}
-        <code>yatko.app/dl/sharkdp/bat</code> sends a Windows visitor to the Windows file, a Mac on
-        Apple Silicon to the ARM64 macOS file, and a Linux user to the Linux file, from the latest
-        release. Version numbers in file names do not matter. For a page with a download button
-        instead of an instant download, use <code>yatko.app/sharkdp/bat</code>. Scripts can call{" "}
+        Replace <code>github.com</code> with <code>yatko.app</code>:{" "}
+        <code>yatko.app/sharkdp/bat</code> opens a page with a download button for the
+        visitor&apos;s OS and CPU, from the latest release. Version numbers in file names do not
+        matter.
+      </p>
+      <p>
+        To skip the page, use <code>yatko.app/dl/sharkdp/bat</code>. It sends a Windows visitor to
+        the Windows file and a Linux visitor to the Linux file. Macs are different: Mac browsers do
+        not say if the CPU is Apple Silicon or Intel, so this link often opens the GitHub release
+        page instead. For Mac users, link to <code>yatko.app/sharkdp/bat</code>, which can detect
+        the chip, or name the build:{" "}
+        <code>yatko.app/dl/sharkdp/bat?platform=macos&amp;arch=arm64</code>.
+      </p>
+      <p>
+        Scripts can call{" "}
         <code>yatko.app/api/link/sharkdp/bat?platform=linux&amp;arch=arm64</code> to get the file
         URL as JSON.
       </p>
@@ -97,15 +107,15 @@ export default function GithubDownloadLinkGuide() {
             </td>
           </tr>
           <tr>
-            <td>The right program for each visitor</td>
+            <td>A download page for any OS</td>
             <td>
-              <code>yatko.app/dl/owner/repo</code>
+              <code>yatko.app/owner/repo</code>
             </td>
           </tr>
           <tr>
-            <td>A download page to share</td>
+            <td>A direct link for Windows and Linux visitors</td>
             <td>
-              <code>yatko.app/owner/repo</code>
+              <code>yatko.app/dl/owner/repo</code>
             </td>
           </tr>
         </tbody>

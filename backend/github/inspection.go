@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"compress/bzip2"
 	"compress/gzip"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"net/http"
 	"net/url"
@@ -33,7 +35,9 @@ const (
 	inspectSpan        = 256 << 10 // minimum bytes fetched on a cache miss
 	inspectHeadBytes   = 64 << 10  // bytes of an archive entry passed to header parsers
 	inspectMaxInflated = 8 << 20
-	inspectMaxBinaries = 2 // executables sniffed inside one archive
+	inspectMaxBinaries = 2   // executables sniffed inside one archive
+	maxEvidence        = 256 // evidence rows kept per file
+	maxEvidenceText    = 512 // bytes of file-controlled text kept per row field
 	maxDownloadHops    = 3
 )
 
@@ -60,61 +64,31 @@ var downloadHosts = map[string]bool{
 // may still be empty: missing evidence), and "failed" with a non-nil error for
 // transport errors or malformed content (errors.Is ErrMalformedArtifact).
 // A Target with an empty Platform means the CPU is known but the OS is not.
-func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (ArtifactMetadata, error) {
-	m := ArtifactMetadata{Role: "unknown", Status: "unsupported"}
+func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (m ArtifactMetadata, err error) {
+	m = ArtifactMetadata{Role: "unknown", Status: "unsupported"}
+	// Decoders run on hostile bytes outside the HTTP handler's goroutine, where
+	// a panic would stop the server.
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("artifact inspection panic (%s): %v", asset.Name, p)
+			m, err = ArtifactMetadata{Role: "unknown", Status: "failed"}, fmt.Errorf("%w: decoder panic", ErrMalformedArtifact)
+		}
+	}()
 	u, ok := releaseDownloadURL(asset)
 	if !ok {
 		note(&m, "", "inspection.skipped", "not an uploaded GitHub release download")
 		return m, nil
 	}
-	name := strings.ToLower(asset.Name)
-	var inspect func(*remoteFile, *ArtifactMetadata) error
-	switch {
-	case strings.HasSuffix(name, ".zip"):
-		inspect = inspectZIP
-	case strings.HasSuffix(name, ".apk"):
-		inspect = inspectAPK
-	case hasAnySuffix(name, ".tar.xz", ".txz"):
-		inspect = inspectXZTar
-	case hasAnySuffix(name, ".tar.zst", ".tzst"):
-		inspect = inspectZstdTar
-	case strings.HasSuffix(name, ".xz"):
-		inspect = inspectXZ
-	case strings.HasSuffix(name, ".zst"):
-		inspect = inspectZstd
-	case strings.HasSuffix(name, ".7z"):
-		inspect = inspect7z
-	case strings.HasSuffix(name, ".rpm"):
-		inspect = inspectRPM
-	case strings.HasSuffix(name, ".msi"):
-		inspect = inspectMSI
-	case strings.HasSuffix(name, ".dmg"):
-		inspect = inspectDMG
-	case strings.HasSuffix(name, ".exe"):
-		inspect = inspectEXE
-	case hasAnySuffix(name, ".tar.gz", ".tgz"):
-		inspect = tarInspector(func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) })
-	case hasAnySuffix(name, ".tar.bz2", ".tbz2", ".tbz"):
-		inspect = tarInspector(func(r io.Reader) (io.Reader, error) { return bzip2.NewReader(r), nil })
-	case strings.HasSuffix(name, ".tar"):
-		inspect = tarInspector(func(r io.Reader) (io.Reader, error) { return r, nil })
-	case strings.HasSuffix(name, ".gz"):
-		inspect = inspectGzip
-	case strings.HasSuffix(name, ".deb"):
-		inspect = inspectDeb
-	case strings.HasSuffix(name, ".appimage"):
-		inspect = inspectAppImage
-	case sniffable(name):
-		inspect = inspectBinary
-	default:
-		note(&m, "", "inspection.skipped", "unsupported format "+path.Ext(name))
+	inspect := inspectorFor(asset.Name)
+	if inspect == nil {
+		note(&m, "", "inspection.skipped", "unsupported format "+path.Ext(strings.ToLower(asset.Name)))
 		return m, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	f := c.openAsset(ctx, u, asset.Size)
 	m.Status = "inspected"
-	err := inspect(f, &m)
+	err = inspect(f, &m)
 	switch {
 	case f.err != nil && !errors.Is(f.err, errInspectLimit):
 		m.Status = "failed"
@@ -133,6 +107,53 @@ func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (ArtifactMeta
 		return m, err
 	}
 	return m, nil
+}
+
+// Inspectable reports whether InspectArtifact has a reader for this file name.
+func Inspectable(name string) bool { return inspectorFor(name) != nil }
+
+// inspectorFor picks the reader for a file name, or nil when none supports it.
+func inspectorFor(name string) func(*remoteFile, *ArtifactMetadata) error {
+	name = strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(name, ".zip"):
+		return inspectZIP
+	case strings.HasSuffix(name, ".apk"):
+		return inspectAPK
+	case hasAnySuffix(name, ".tar.xz", ".txz"):
+		return inspectXZTar
+	case hasAnySuffix(name, ".tar.zst", ".tzst"):
+		return inspectZstdTar
+	case strings.HasSuffix(name, ".xz"):
+		return inspectXZ
+	case strings.HasSuffix(name, ".zst"):
+		return inspectZstd
+	case strings.HasSuffix(name, ".7z"):
+		return nil // no reader; without this case "7z" would pass for a version suffix
+	case strings.HasSuffix(name, ".rpm"):
+		return inspectRPM
+	case strings.HasSuffix(name, ".msi"):
+		return inspectMSI
+	case strings.HasSuffix(name, ".dmg"):
+		return inspectDMG
+	case strings.HasSuffix(name, ".exe"):
+		return inspectEXE
+	case hasAnySuffix(name, ".tar.gz", ".tgz"):
+		return tarInspector(func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) })
+	case hasAnySuffix(name, ".tar.bz2", ".tbz2", ".tbz"):
+		return tarInspector(func(r io.Reader) (io.Reader, error) { return bzip2.NewReader(r), nil })
+	case strings.HasSuffix(name, ".tar"):
+		return tarInspector(func(r io.Reader) (io.Reader, error) { return r, nil })
+	case strings.HasSuffix(name, ".gz"):
+		return inspectGzip
+	case strings.HasSuffix(name, ".deb"):
+		return inspectDeb
+	case strings.HasSuffix(name, ".appimage"):
+		return inspectAppImage
+	case sniffable(name):
+		return inspectBinary
+	}
+	return nil
 }
 
 // releaseDownloadURL accepts only uploaded assets served from
@@ -156,13 +177,17 @@ func (c *Client) openAsset(ctx context.Context, rawURL string, size int64) *remo
 		if len(via) > maxDownloadHops {
 			return errors.New("too many download redirects")
 		}
-		if req.URL.Scheme != "https" || req.URL.User != nil || !downloadHosts[req.URL.Host] {
+		if !allowedDownload(req.URL) {
 			return fmt.Errorf("download redirect to %q refused", req.URL.Host)
 		}
 		req.Header.Del("Authorization")
 		return nil
 	}
 	return &remoteFile{ctx: ctx, client: &hc, url: rawURL, size: size}
+}
+
+func allowedDownload(u *url.URL) bool {
+	return u.Scheme == "https" && u.User == nil && downloadHosts[u.Host]
 }
 
 // remoteFile is an io.ReaderAt over HTTP range requests. Fetched spans are
@@ -172,6 +197,7 @@ type remoteFile struct {
 	ctx      context.Context
 	client   *http.Client
 	url      string
+	direct   string // signed URL that url redirected to, reused until it fails
 	size     int64
 	spans    []span
 	requests int
@@ -191,11 +217,16 @@ func (f *remoteFile) ReadAt(p []byte, off int64) (int, error) {
 	if off >= f.size {
 		return 0, io.EOF
 	}
+	// Cached bytes need no request, so check the deadline here: decoders must not
+	// keep running on them after it passes.
+	if err := f.ctx.Err(); err != nil {
+		return 0, f.fail(err)
+	}
 	want := min(int64(len(p)), f.size-off)
 	data := f.cached(off, want)
 	if data == nil {
 		var err error
-		if data, err = f.fetch(off, want, max(want, inspectSpan)); err != nil {
+		if data, err = f.fetch(off, want, max(want, f.nextSpan(off))); err != nil {
 			return 0, err
 		}
 	}
@@ -204,6 +235,18 @@ func (f *remoteFile) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// nextSpan doubles the last span when a read continues from it, so long
+// sequential reads need fewer round trips. Other reads get the minimum.
+func (f *remoteFile) nextSpan(off int64) int64 {
+	if len(f.spans) > 0 {
+		last := f.spans[len(f.spans)-1]
+		if n := int64(len(last.data)); off > last.off && off <= last.off+n {
+			return max(2*n, inspectSpan)
+		}
+	}
+	return inspectSpan
 }
 
 func (f *remoteFile) cached(off, n int64) []byte {
@@ -223,17 +266,14 @@ func (f *remoteFile) fetch(off, need, n int64) ([]byte, error) {
 	if f.requests >= inspectMaxRequests || n < need {
 		return nil, f.fail(errInspectLimit)
 	}
-	f.requests++
 	f.bytes += n
-	req, err := http.NewRequestWithContext(f.ctx, http.MethodGet, f.url, nil)
-	if err != nil {
-		return nil, f.fail(err)
+	resp, err := f.get(off, n)
+	if err == nil && f.direct != "" && resp.StatusCode >= 400 && f.requests < inspectMaxRequests {
+		// The signed URL has expired; ask the original URL for a new one.
+		resp.Body.Close()
+		f.direct = ""
+		resp, err = f.get(off, n)
 	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+n-1))
-	req.Header.Set("Accept", "application/octet-stream")
-	req.Header.Set("User-Agent", "Yatko/1.0")
-	// Download requests must not carry the GitHub API token.
-	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, f.fail(err)
 	}
@@ -246,6 +286,9 @@ func (f *remoteFile) fetch(off, need, n int64) ([]byte, error) {
 	case resp.StatusCode == http.StatusOK && off == 0:
 	default:
 		return nil, f.fail(fmt.Errorf("download range: HTTP %d", resp.StatusCode))
+	}
+	if resp.Request != nil && resp.Request.URL.String() != f.url && allowedDownload(resp.Request.URL) {
+		f.direct = resp.Request.URL.String()
 	}
 	limit := n
 	if resp.StatusCode == http.StatusPartialContent {
@@ -260,6 +303,24 @@ func (f *remoteFile) fetch(off, need, n int64) ([]byte, error) {
 	}
 	f.spans = append(f.spans, span{off, data})
 	return data, nil
+}
+
+// get sends one range request, to the signed URL when one is known.
+func (f *remoteFile) get(off, n int64) (*http.Response, error) {
+	f.requests++
+	req, err := http.NewRequestWithContext(f.ctx, http.MethodGet, cmp.Or(f.direct, f.url), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+n-1))
+	req.Header.Set("Accept", "application/octet-stream")
+	req.Header.Set("User-Agent", "Yatko/1.0")
+	// Download requests must not carry the GitHub API token.
+	resp, err := f.client.Do(req)
+	if urlErr := (*url.Error)(nil); errors.As(err, &urlErr) {
+		err = urlErr.Err // drop the signed URL, so it cannot reach a log
+	}
+	return resp, err
 }
 
 func (f *remoteFile) fail(err error) error {
@@ -657,7 +718,8 @@ func inspectArchiveEntry(head []byte, m *ArtifactMetadata, at, name, bundle stri
 		observed.Targets = nil
 	}
 	observeRole(m, observed.Role)
-	m.Evidence = append(m.Evidence, observed.Evidence...)
+	addEvidence(m, observed.Evidence...)
+	m.TargetsPartial = m.TargetsPartial || observed.TargetsPartial
 	m.Conflicts = append(m.Conflicts, observed.Conflicts...)
 	for _, target := range observed.Targets {
 		addTarget(m, target)
@@ -719,19 +781,42 @@ func hasAnySuffix(s string, suffixes ...string) bool {
 	return false
 }
 
-// note appends inspection evidence; at names the archive entry, if any.
+// note records inspection evidence; at names the archive entry, if any.
 func note(m *ArtifactMetadata, at, field, value string) {
 	if at != "" {
-		field = at + ":" + field
+		field = clip(at) + ":" + field
 	}
-	m.Evidence = append(m.Evidence, ArtifactEvidence{Source: "inspection", Field: field, Value: value})
+	addEvidence(m, ArtifactEvidence{Source: "inspection", Field: field, Value: clip(value)})
 }
+
+// addEvidence skips duplicate rows and keeps at most maxEvidence. Reaching the
+// cap marks the file partial: parsers stop there, so later facts are unknown.
+func addEvidence(m *ArtifactMetadata, rows ...ArtifactEvidence) {
+	for _, e := range rows {
+		if evidenceFull(m) {
+			return
+		}
+		if !slices.Contains(m.Evidence, e) {
+			m.Evidence = append(m.Evidence, e)
+			m.TargetsPartial = m.TargetsPartial || evidenceFull(m)
+		}
+	}
+}
+
+func evidenceFull(m *ArtifactMetadata) bool { return len(m.Evidence) >= maxEvidence }
+
+// clip bounds text copied from a file, such as a tar path of up to 1 MiB.
+func clip(s string) string { return s[:min(len(s), maxEvidenceText)] }
 
 func addTarget(m *ArtifactMetadata, t ArtifactTarget) {
 	for _, have := range m.Targets {
 		if have == t {
 			return
 		}
+	}
+	if len(m.Targets) >= maxEvidence {
+		m.TargetsPartial = true
+		return
 	}
 	m.Targets = append(m.Targets, t)
 }
@@ -817,7 +902,7 @@ func readELF(r io.ReaderAt, m *ArtifactMetadata, at string) error {
 	} else {
 		ph = nil
 	}
-	for i := 0; phentsize >= minEntry && i+phentsize <= len(ph); i += phentsize {
+	for i := 0; phentsize >= minEntry && i+phentsize <= len(ph) && !evidenceFull(m); i += phentsize {
 		p := ph[i:]
 		var off, size int64
 		if is64 {
@@ -1073,7 +1158,7 @@ func readMachO(r io.ReaderAt, m *ArtifactMetadata, at string, fallback ArtifactT
 	if k, _ := r.ReadAt(cmds, hdr); k < len(cmds) {
 		cmds = cmds[:k] // parse what the prefix holds
 	}
-	for i := 0; i < ncmds && len(cmds) >= 8; i++ {
+	for i := 0; i < ncmds && len(cmds) >= 8 && !evidenceFull(m); i++ {
 		cmd, size := bo.Uint32(cmds), int(bo.Uint32(cmds[4:]))
 		if size < 8 || size > len(cmds) {
 			break
@@ -1168,5 +1253,5 @@ func entryPrefix(at string) string {
 	if at == "" {
 		return ""
 	}
-	return at + ": "
+	return clip(at) + ": "
 }

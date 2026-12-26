@@ -40,6 +40,8 @@ type ArtifactFacts struct {
 	Inspection     string
 	TargetsPartial bool
 	LauncherArch   string
+	// AssumedUniversal: Intel plus Apple Silicon is only the unlabelled-DMG default.
+	AssumedUniversal bool
 	// FormatPlatform is set only when the extension itself implies an OS
 	// (exe → windows, dmg → macos). Generic archives leave it empty.
 	FormatPlatform Platform

@@ -178,10 +178,11 @@ func Classify(name string) ArtifactFacts {
 		Canonical: canonical,
 	}
 
-	for p, entry := range catalog.Platforms {
-		for _, kw := range entry.Aliases {
+	// Fixed order, not map order: these facts are hashed into cache keys.
+	for _, p := range []Platform{Windows, MacOS, Linux, Android, IOS} {
+		for _, kw := range platformAliases(p) {
 			if hasBoundedKeyword(canonical, kw) {
-				f.Platforms = appendUniquePlatform(f.Platforms, Platform(p))
+				f.Platforms = appendUniquePlatform(f.Platforms, p)
 				f.Evidence = appendUnique(f.Evidence, kw)
 				break
 			}
@@ -239,27 +240,20 @@ func Classify(name string) ArtifactFacts {
 		f.Evidence = appendUnique(f.Evidence, "."+key)
 	}
 
-	for libc, kws := range catalog.Libc {
-		for _, kw := range kws {
-			if hasBoundedKeyword(canonical, kw) {
-				switch libc {
-				case "musl":
-					f.HasMusl = true
-					f.Libc = LibcMusl
-				case "gnu":
-					f.HasGNU = true
-					if f.Libc == LibcAny {
-						f.Libc = LibcGNU
-					}
-				case "static":
-					f.HasStatic = true
-					if f.Libc == LibcAny {
-						f.Libc = LibcStatic
-					}
-				}
-				f.Evidence = appendUnique(f.Evidence, kw)
-				break
+	// The first libc found wins, so static beats gnu when a name has both.
+	for _, libc := range []Libc{LibcMusl, LibcStatic, LibcGNU} {
+		for _, kw := range catalog.Libc[string(libc)] {
+			if !hasBoundedKeyword(canonical, kw) {
+				continue
 			}
+			if f.Libc == LibcAny {
+				f.Libc = libc
+			}
+			f.HasMusl = f.HasMusl || libc == LibcMusl
+			f.HasGNU = f.HasGNU || libc == LibcGNU
+			f.HasStatic = f.HasStatic || libc == LibcStatic
+			f.Evidence = appendUnique(f.Evidence, kw)
+			break
 		}
 	}
 

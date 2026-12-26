@@ -27,7 +27,8 @@ func TestIsScriptUA(t *testing.T) {
 		{"Deno/2.0.0", true},
 		{"Mozilla/5.0 (Macintosh; Intel Mac OS X) AppleWebKit/605.1.15 Safari/605.1.15", false},
 		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0", false},
-		{"Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1", false},
+		{"Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.26100.1", true},
+		{"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26100; en-US) PowerShell/7.5.0", true},
 	}
 	for _, tc := range cases {
 		if got := IsScriptUA(tc.ua); got != tc.want {
@@ -130,6 +131,29 @@ func TestPickReleaseAsset_ScriptDefaultsToLinuxAmd64(t *testing.T) {
 		}
 		if !p.Decision.ShouldAutoSelect() || p.Decision.Asset.Name != "tool-darwin-arm64.dmg" {
 			t.Fatalf("asset = %+v", p.Decision.Asset)
+		}
+	})
+
+	t.Run("PowerShell gets the Windows x64 build", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/dl/acme/tool", nil)
+		c.Request.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26100; en-US) PowerShell/7.5.0")
+		p := pickReleaseAsset(c, assets)
+		if p.Platform != picker.Windows || p.Arch != picker.AMD64 || p.ArchSource != picker.SourceDefault {
+			t.Fatalf("got %s/%s (%s), want windows/amd64 (default)", p.Platform, p.Arch, p.ArchSource)
+		}
+		if !p.Decision.ShouldAutoSelect() || p.Decision.Asset.Name != "tool-windows-amd64.zip" {
+			t.Fatalf("asset = %+v", p.Decision.Asset)
+		}
+	})
+
+	t.Run("curl for Android gets the arm64 APK", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/dl/acme/tool?platform=android", nil)
+		c.Request.Header.Set("User-Agent", "curl/8.5.0")
+		p := pickReleaseAsset(c, []github.Asset{{Name: "App-android-arm64-v8a.apk"}, {Name: "App-android-armeabi-v7a.apk"}})
+		if !p.Decision.ShouldAutoSelect() || p.Decision.Asset.Name != "App-android-arm64-v8a.apk" {
+			t.Fatalf("decision = %+v", p.Decision)
 		}
 	})
 

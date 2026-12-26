@@ -153,9 +153,9 @@ func archAliasHits(name string) []aliasHit {
 	return selectLongestHits(hits)
 }
 
-// appleChip reports the m1-m4 aliases of arm64 in catalog.json.
+// Apple chip names can also be product names or version milestones.
 func appleChip(kw string) bool {
-	return len(kw) == 2 && kw[0] == 'm' && isDigit(kw[1])
+	return strings.HasSuffix(kw, "silicon") || len(kw) == 2 && kw[0] == 'm' && isDigit(kw[1])
 }
 
 // Classify extracts structured facts from a release asset filename.
@@ -185,8 +185,7 @@ func Classify(name string) ArtifactFacts {
 
 	mac := f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")
 	hits := archAliasHits(canonical)
-	// "M1" is also a milestone (2.4.0-M1), so it means Apple Silicon only in a
-	// macOS name that has no other CPU.
+	// Only infer an Apple chip for a Mac build with no explicit CPU.
 	if !mac || slices.ContainsFunc(hits, func(h aliasHit) bool { return !appleChip(h.kw) }) {
 		hits = slices.DeleteFunc(hits, func(h aliasHit) bool { return appleChip(h.kw) })
 	}

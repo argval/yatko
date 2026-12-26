@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strconv"
 	"time"
@@ -126,7 +127,7 @@ func main() {
 	}
 
 	log.Printf("yatko backend starting on :%s", port)
-	if err := r.Run(":" + port); err != nil {
+	if err := http.ListenAndServe(":"+port, middleware.HeadAsGet(r)); err != nil {
 		log.Fatalf("server failed: %v", err)
 	}
 }

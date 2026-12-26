@@ -22,6 +22,8 @@ const warmRepoMetaBudget = 5 * time.Second
 // A previously offered pin is revalidated before asking for a new preference.
 func (h *RedirectHandler) pick(c *gin.Context, owner, repo string, release *github.Release) assetPick {
 	assets := release.Assets
+	// GitHub names ignore case; one spelling keeps Jev answers and offers shared.
+	owner, repo = strings.ToLower(owner), strings.ToLower(repo)
 	p := resolveAssetPick(c)
 	if h.Primary != nil {
 		if decision, ok := h.offeredDownload(c, owner, repo, release, p); ok {
@@ -60,23 +62,21 @@ func (h *RedirectHandler) warmPick(parent context.Context, owner, repo string, a
 		metaCtx, cancel := context.WithTimeout(ctx, warmRepoMetaBudget)
 		meta, _ := h.getRepoMeta(metaCtx, owner, repo)
 		cancel()
-		h.Primary.Warm(ctx, owner+"/"+repo, strings.TrimSpace(meta.Description), assets)
+		h.Primary.Warm(ctx, strings.ToLower(owner+"/"+repo), strings.TrimSpace(meta.Description), assets)
 	}()
 }
 
-// Optional context cannot share a short-lived cache fill with the page's required lookup.
+// optionalProductDescription waits only for its small budget. A slower lookup
+// finishes in the background and is cached for the next request; after a
+// failed lookup it uses only what the cache holds until the pause ends.
 func (h *RedirectHandler) optionalProductDescription(parent context.Context, owner, repo string) string {
 	ctx, cancel := context.WithTimeout(parent, optionalRepoMetaBudget)
 	defer cancel()
-	key := cache.DescriptionKey(owner, repo)
-	meta, ok := cache.GetCached[repoMeta](ctx, h.cache, key)
-	if !ok {
-		var err error
-		meta, _, _, err = h.fetchRepoMeta(ctx, owner, repo, "")
-		if err != nil {
-			return ""
-		}
-		_ = cache.StoreCached(ctx, h.cache, key, meta)
+	var meta repoMeta
+	if key := cache.DescriptionKey(owner, repo); h.cache.RecentlyFailed(key) {
+		meta, _ = cache.GetCached[repoMeta](ctx, h.cache, key)
+	} else {
+		meta, _ = h.getRepoMeta(ctx, owner, repo)
 	}
 	return strings.TrimSpace(meta.Description)
 }

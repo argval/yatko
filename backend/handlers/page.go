@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -27,7 +28,7 @@ func (h *PageHandler) Handle(c *gin.Context) {
 
 // HandleVersioned serves /api/release/:owner/:repo/:version — metadata for a specific tag.
 func (h *PageHandler) HandleVersioned(c *gin.Context) {
-	h.handle(c, c.Param("owner"), c.Param("repo"), c.Param("version"))
+	h.handle(c, c.Param("owner"), c.Param("repo"), versionParam(c))
 }
 
 // HandleRepoMeta serves non-critical repo decoration separately from the
@@ -39,9 +40,9 @@ func (h *PageHandler) HandleRepoMeta(c *gin.Context) {
 	if refresh {
 		_ = h.cache.Invalidate(c.Request.Context(), cache.DescriptionKey(owner, repo))
 	}
-	meta, found := h.redirect.getRepoMeta(c.Request.Context(), owner, repo)
-	if !found {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Repository not found"})
+	meta, err := h.redirect.getRepoMeta(c.Request.Context(), owner, repo)
+	if err != nil {
+		c.JSON(httpStatusFromError(err), gin.H{"error": publicErrorMessage(err)})
 		return
 	}
 	if refresh {
@@ -61,7 +62,13 @@ func (h *PageHandler) HandleREADME(c *gin.Context) {
 	if cacheRefreshRequested(c) {
 		_ = h.cache.Invalidate(c.Request.Context(), cache.ReadmeKey(owner, repo))
 	}
-	c.JSON(http.StatusOK, gin.H{"readme": h.getREADME(c, owner, repo)})
+	readme, err := h.getREADME(c, owner, repo)
+	if err != nil {
+		log.Printf("readme fetch error for %s/%s: %v", owner, repo, err)
+		c.JSON(httpStatusFromError(err), gin.H{"error": publicErrorMessage(err)})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"readme": readme})
 }
 
 func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
@@ -73,28 +80,22 @@ func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
 		key := cache.ReleaseKey(owner, repo)
 		if version != "" {
 			key = cache.ReleaseTagKey(owner, repo, version)
+			// A missing tag also uses the repo lookup, to find the reason.
+			_ = h.cache.Invalidate(c.Request.Context(), cache.DescriptionKey(owner, repo))
 		}
 		_ = h.cache.Invalidate(c.Request.Context(), key)
 		_ = h.cache.Invalidate(c.Request.Context(), cache.ReleasesKey(owner, repo))
 	}
 
 	// Repo metadata, the version list, and README are all separate non-critical
-	// responses. Only the 404 path needs repo metadata to distinguish a missing
-	// repo from one that has not published a release yet.
+	// responses. Only a missing tag needs repo metadata here.
 	release, err := h.redirect.getRelease(c, owner, repo, version)
 	if err != nil {
 		log.Printf("page: error fetching release %q for %s/%s: %v", version, owner, repo, err)
 		status := httpStatusFromError(err)
 		body := gin.H{"error": publicErrorMessage(err)}
-		// GetLatestRelease 404s for a missing repo and for a real repo with no
-		// published (non-draft) releases — including after the prerelease
-		// fallback. repoFound (from separately fetched repo metadata)
-		// disambiguates the two for the frontend.
-		if status == http.StatusNotFound {
-			_, repoFound := h.redirect.getRepoMeta(c.Request.Context(), owner, repo)
-			if repoFound {
-				body["reason"] = "no_releases"
-			}
+		if status == http.StatusNotFound && h.repoExists(c.Request.Context(), owner, repo, version, err) {
+			body["reason"] = "no_releases"
 		}
 		c.JSON(status, body)
 		return
@@ -125,6 +126,17 @@ func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
 	c.JSON(http.StatusOK, payload)
 }
 
+// repoExists tells a repo without the wanted release from a missing repo. The
+// latest-release lookup already knows the answer; a tag lookup must ask.
+func (h *PageHandler) repoExists(ctx context.Context, owner, repo, version string, releaseErr error) bool {
+	if version == "" {
+		var apiErr *github.APIError
+		return errors.As(releaseErr, &apiErr) && apiErr.NoReleases
+	}
+	_, err := h.redirect.getRepoMeta(ctx, owner, repo)
+	return err == nil
+}
+
 // cacheRefreshRequested is deliberately private/no-store: an authorized
 // refresh must reach the origin and must not place its secret query in edge cache.
 func cacheRefreshRequested(c *gin.Context) bool {
@@ -140,14 +152,9 @@ type repoMeta struct {
 	Stars       int    `json:"stars"`
 }
 
-func (h *PageHandler) getREADME(c *gin.Context, owner, repo string) string {
+func (h *PageHandler) getREADME(c *gin.Context, owner, repo string) (string, error) {
 	key := cache.ReadmeKey(owner, repo)
-	content, err := cache.FetchCached(c.Request.Context(), h.cache, key, func(ctx context.Context, etag string) (string, string, bool, error) {
+	return cache.FetchCached(c.Request.Context(), h.cache, key, func(ctx context.Context, etag string) (string, string, bool, error) {
 		return h.gh.GetREADME(ctx, owner, repo, etag)
 	})
-	if err != nil {
-		log.Printf("readme fetch error for %s/%s: %v", owner, repo, err)
-		return ""
-	}
-	return content
 }

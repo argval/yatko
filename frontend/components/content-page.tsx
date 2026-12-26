@@ -2,15 +2,28 @@ import type { Metadata } from "next";
 import { BackToYatko } from "@/components/back-to-yatko";
 import { CONTENT_UPDATED, SITE_NAME } from "@/lib/site";
 
-/** Shared metadata (canonical, OG, Twitter) for a secondary text page. */
+/** Shared metadata (canonical, OG, Twitter) for a secondary text page. Next replaces the
+ *  root openGraph/twitter objects as a whole, so the site card images are set here again. */
 export function contentMetadata(title: string, description: string, path: string): Metadata {
   const socialTitle = `${title} · ${SITE_NAME}`;
   return {
     title,
     description,
     alternates: { canonical: path },
-    openGraph: { title: socialTitle, description, type: "website", siteName: SITE_NAME, url: path },
-    twitter: { card: "summary_large_image", title: socialTitle, description },
+    openGraph: {
+      title: socialTitle,
+      description,
+      type: "website",
+      siteName: SITE_NAME,
+      url: path,
+      images: ["/opengraph-image"],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: socialTitle,
+      description,
+      images: ["/twitter-image"],
+    },
   };
 }
 

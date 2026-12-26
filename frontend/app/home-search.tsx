@@ -17,20 +17,26 @@ export function HomeSearchForm({
 }) {
   const {
     input,
-    setInput,
-    suggestions,
-    loading,
-    noResults,
+    inputRef,
+    changeInput,
+    result,
+    items,
     activeIndex,
-    setActiveIndex,
+    highlight,
     listId,
-    blurTimer,
-    setOpen,
     handleSubmit,
     handleKeyDown,
+    handleFocus,
+    handleBlur,
     hintSlug,
     showList,
   } = useRepoSearch(onNavigate);
+  const loading = result.status === "loading";
+  const statusText =
+    result.status === "error" ? result.message
+    : result.status === "empty" ? "No repositories found"
+    : loading && items.length === 0 ? "Searching…"
+    : null;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
@@ -42,20 +48,13 @@ export function HomeSearchForm({
             </label>
             <input
               id="repo-search"
+              ref={inputRef}
               type="text"
               value={input}
-              onChange={(e) => {
-                setInput(e.target.value);
-                setOpen(true);
-              }}
+              onChange={(e) => changeInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              onFocus={() => {
-                if (blurTimer.current) clearTimeout(blurTimer.current);
-                if (suggestions.length > 0 || noResults) setOpen(true);
-              }}
-              onBlur={() => {
-                blurTimer.current = setTimeout(() => setOpen(false), 120);
-              }}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
               enterKeyHint="go"
               role="combobox"
               aria-haspopup="listbox"
@@ -90,21 +89,14 @@ export function HomeSearchForm({
             role="listbox"
             className="absolute z-20 left-0 right-14 mt-2 max-h-80 overflow-auto rounded-xl border border-border bg-surface text-left shadow-[0_12px_40px_-16px_rgb(0_0_0/0.35)]"
           >
-            {loading && suggestions.length === 0 && (
+            {statusText && (
               <li role="presentation" className="px-4 py-3 text-sm text-muted">
                 <span role="status" aria-live="polite">
-                  Searching…
+                  {statusText}
                 </span>
               </li>
             )}
-            {!loading && noResults && suggestions.length === 0 && (
-              <li role="presentation" className="px-4 py-3 text-sm text-muted">
-                <span role="status" aria-live="polite">
-                  No repositories found
-                </span>
-              </li>
-            )}
-            {suggestions.map((item, i) => {
+            {items.map((item, i) => {
               const slug = `${item.owner}/${item.repo}`;
               const active = i === activeIndex;
               return (
@@ -119,7 +111,7 @@ export function HomeSearchForm({
                     className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors duration-100 ${
                       active ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
                     }`}
-                    onMouseEnter={() => setActiveIndex(i)}
+                    onMouseEnter={() => highlight(i)}
                     onMouseDown={(e) => e.preventDefault()}
                   >
                     {/* Plain img: next/image adds work for 32px ephemeral avatars. */}
@@ -149,6 +141,11 @@ export function HomeSearchForm({
           </ul>
         )}
       </div>
+      {result.status === "idle" && result.hint && (
+        <p className="text-xs text-muted text-left pl-1" role="status">
+          Type at least 2 characters, or paste owner/repo.
+        </p>
+      )}
       {hintSlug && !showList && (
         <p className="text-xs text-muted text-left pl-1">
           Press Enter or Go to view downloads for <span className="font-mono">{hintSlug}</span>

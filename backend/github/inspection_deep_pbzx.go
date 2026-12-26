@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-
-	"github.com/ulikunitz/xz"
 )
 
 // pbzxMaxChunk bounds one compressed chunk; Apple writes 16 MiB chunks.
@@ -77,7 +75,8 @@ func (s *deepSession) decodePBZX(filename string) (string, error) {
 			}
 			continue
 		}
-		xr, err := xz.NewReader(bytes.NewReader(chunk))
+		// The header's dictionary size is untrusted; no chunk needs one above its own limit.
+		xr, err := newXZReaderDict(bytes.NewReader(chunk), pbzxMaxChunk)
 		if err != nil {
 			return "", fmt.Errorf("%w: pbzx xz chunk: %v", ErrMalformedArtifact, err)
 		}

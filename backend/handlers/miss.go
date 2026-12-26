@@ -113,12 +113,6 @@ func ruleDecision(c *gin.Context, assets []github.Asset, p assetPick) picker.Ass
 	return picker.DecideAsset(assets, p.Platform, p.Arch, p.opts())
 }
 
-func pickReleaseAsset(c *gin.Context, assets []github.Asset) assetPick {
-	p := resolveAssetPick(c)
-	p.Decision = ruleDecision(c, assets, p)
-	return p
-}
-
 func logPickerShadow(owner, repo string, p assetPick) {
 	d := p.Decision
 	if d.Asset == nil || d.Confidence == picker.ConfidenceHigh {

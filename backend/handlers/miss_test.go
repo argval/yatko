@@ -12,6 +12,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// pickReleaseAsset resolves the visitor and runs the rule picker, as /dl does without Jev.
+func pickReleaseAsset(c *gin.Context, assets []github.Asset) assetPick {
+	p := resolveAssetPick(c)
+	p.Decision = ruleDecision(c, assets, p)
+	return p
+}
+
 func TestIsScriptUA(t *testing.T) {
 	cases := []struct {
 		ua   string

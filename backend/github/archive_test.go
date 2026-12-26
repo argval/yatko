@@ -42,14 +42,14 @@ func archiveFixture(t *testing.T, names []string, padding bool) []byte {
 	return b.Bytes()
 }
 
-func TestZIPPlatformDirectory(t *testing.T) {
+func TestMacAppBundleInZIPDirectory(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		entries []string
 		want    string
 	}{
-		{"mac app", []string{"App.app/Contents/Info.plist", "App.app/Contents/MacOS/App"}, "macos"},
-		{"nested app", []string{"release/App.app/Contents/MacOS/App", "release/App.app/Contents/Info.plist"}, "macos"},
+		{"mac app", []string{"App.app/Contents/Info.plist", "App.app/Contents/MacOS/App"}, "App.app"},
+		{"nested app", []string{"release/App.app/Contents/MacOS/App", "release/App.app/Contents/Info.plist"}, "release/App.app"},
 		{"source", []string{"src/main.swift", "README.md"}, ""},
 		{"resource forks", []string{"__MACOSX/App.app/Contents/Info.plist", "__MACOSX/App.app/Contents/MacOS/App"}, ""},
 		{"plist only", []string{"App.app/Contents/Info.plist"}, ""},
@@ -58,15 +58,15 @@ func TestZIPPlatformDirectory(t *testing.T) {
 		{"different bundles", []string{"A.app/Contents/Info.plist", "B.app/Contents/MacOS/B"}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			data := archiveFixture(t, tt.entries, true)
-			start := int64(len(data) - archiveTailLimit)
-			if got := zipPlatform(data[start:], start, int64(len(data))); got != tt.want {
-				t.Fatalf("platform = %q, want %q", got, tt.want)
+			data := archiveFixture(t, tt.entries, false)
+			r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := macAppBundle(zipFileNames(r)); got != tt.want {
+				t.Fatalf("bundle = %q, want %q", got, tt.want)
 			}
 		})
-	}
-	if got := zipPlatform([]byte("not a zip"), 0, 9); got != "" {
-		t.Fatalf("invalid ZIP = %q", got)
 	}
 }
 
@@ -74,7 +74,7 @@ type archiveTransport func(*http.Request) (*http.Response, error)
 
 func (f archiveTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestZIPPlatformRange(t *testing.T) {
+func TestAssetRangeRequest(t *testing.T) {
 	data := archiveFixture(t, []string{"App.app/Contents/Info.plist", "App.app/Contents/MacOS/App"}, true)
 	start := len(data) - archiveTailLimit
 	for _, tt := range []struct {
@@ -82,13 +82,13 @@ func TestZIPPlatformRange(t *testing.T) {
 		status       int
 		contentRange string
 		body         []byte
-		want         string
+		ok           bool
 	}{
-		{"partial content", 206, fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)), data[start:], "macos"},
-		{"ignores range", 200, "", data, ""},
-		{"wrong offset", 206, "bytes 0-99/100", data[start:], ""},
-		{"truncated", 206, fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)), data[start : len(data)-1], ""},
-		{"not found", 404, "", nil, ""},
+		{"partial content", 206, fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)), data[start:], true},
+		{"ignores range", 200, "", data, false},
+		{"wrong offset", 206, "bytes 0-99/100", data[start:], false},
+		{"truncated", 206, fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)), data[start : len(data)-1], false},
+		{"not found", 404, "", nil, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Client{token: "secret", httpClient: &http.Client{Transport: archiveTransport(func(r *http.Request) (*http.Response, error) {
@@ -102,9 +102,10 @@ func TestZIPPlatformRange(t *testing.T) {
 				h.Set("Content-Range", tt.contentRange)
 				return &http.Response{StatusCode: tt.status, Header: h, Body: io.NopCloser(bytes.NewReader(tt.body))}, nil
 			})}}
-			asset := Asset{BrowserDownloadURL: "https://github.com/acme/app/releases/download/v1/App.zip", Size: int64(len(data))}
-			if got, _ := c.ZIPPlatform(context.Background(), asset); got != tt.want {
-				t.Fatalf("platform = %q, want %q", got, tt.want)
+			f := c.openAsset(context.Background(), "https://github.com/acme/app/releases/download/v1/App.zip", int64(len(data)))
+			got, err := f.fetch(int64(start), archiveTailLimit, archiveTailLimit)
+			if (err == nil) != tt.ok || tt.ok && !bytes.Equal(got, data[start:]) {
+				t.Fatalf("%d bytes, err = %v, want ok=%v", len(got), err, tt.ok)
 			}
 		})
 	}

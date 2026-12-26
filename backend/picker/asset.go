@@ -345,15 +345,6 @@ func glued(a, b byte) bool {
 	return isLower(a) && isLower(b) || isDigit(a) && isDigit(b)
 }
 
-func isAmbiguousArchive(name string) bool {
-	for _, ext := range catalog.AmbiguousArchives {
-		if strings.HasSuffix(name, ext) {
-			return true
-		}
-	}
-	return false
-}
-
 // sourceArchive reports an explicit source/src token. As the first word of a
 // name with a CPU (src-cli_linux_amd64) it is the product name instead.
 func sourceArchive(canonical string, hasArch bool) bool {

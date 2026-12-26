@@ -82,18 +82,6 @@ func (f ArtifactFacts) HasOtherPlatform(p Platform) bool {
 	return false
 }
 
-func (f ArtifactFacts) HasOtherArch(want Arch) bool {
-	if want == UnknownArch {
-		return false
-	}
-	for _, got := range f.Arches {
-		if got != want {
-			return true
-		}
-	}
-	return false
-}
-
 // IncompatiblePlatform reports whether facts name a different OS that should
 // exclude this asset from want. Filenames that carry both linux and android
 // (NDK/cross builds) target android; a linux visitor still must not receive them.

@@ -28,18 +28,6 @@ func FactsForAsset(asset github.Asset) ArtifactFacts {
 	if f.FormatPlatform != "" && f.HasOtherPlatform(f.FormatPlatform) && !androidWithLinuxHost(f) {
 		f.Conflicts = append(f.Conflicts, "filename OS conflicts with package format")
 	}
-	if asset.ArchivePlatform != "" {
-		if len(f.Platforms) > 0 && !f.HasPlatform(Platform(asset.ArchivePlatform)) {
-			f.Conflicts = append(f.Conflicts, "filename OS conflicts with archive contents")
-		} else {
-			f.Platforms = []Platform{Platform(asset.ArchivePlatform)}
-			f.Inspection = "inspected"
-			f.Evidence = appendUnique(f.Evidence, "macOS app bundle in ZIP")
-			if !f.Source {
-				f.Role = "application"
-			}
-		}
-	}
 	f.Targets = filenameTargets(f)
 	if m := asset.Artifact; m != nil {
 		f.TargetsPartial, f.LauncherArch = m.TargetsPartial, m.LauncherArch
@@ -216,9 +204,6 @@ func DescribeAsset(asset github.Asset) github.ArtifactMetadata {
 	m.TargetsPartial, m.LauncherArch = f.TargetsPartial, f.LauncherArch
 	for _, clue := range Classify(asset.Name).Evidence {
 		m.Evidence = append(m.Evidence, github.ArtifactEvidence{Source: "filename", Field: "token", Value: clue})
-	}
-	if asset.ArchivePlatform != "" {
-		m.Evidence = append(m.Evidence, github.ArtifactEvidence{Source: "zip-directory", Field: "platform", Value: asset.ArchivePlatform})
 	}
 	if asset.Artifact != nil {
 		for _, e := range asset.Artifact.Evidence {

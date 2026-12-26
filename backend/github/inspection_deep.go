@@ -16,7 +16,7 @@ import (
 )
 
 // DeepInspectorVersion invalidates persisted facts when parser or tool behavior changes.
-const DeepInspectorVersion = "full-v3-launcher-7zip26.04-inno0.7"
+const DeepInspectorVersion = "full-v4-pbzx-7zip26.04-inno0.7"
 
 const (
 	deepMaxDownload = 2 << 30

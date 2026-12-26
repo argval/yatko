@@ -814,6 +814,10 @@ func addTarget(m *ArtifactMetadata, t ArtifactTarget) {
 			return
 		}
 	}
+	if len(m.Targets) >= maxEvidence {
+		m.TargetsPartial = true
+		return
+	}
 	m.Targets = append(m.Targets, t)
 }
 

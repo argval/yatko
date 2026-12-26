@@ -189,7 +189,12 @@ func TestXZToolMultiBlockTar(t *testing.T) {
 
 func TestHostileManifestsAreRejectedOrBounded(t *testing.T) {
 	inv := inventory{byName: map[string]bool{"app.zip": true}}
+	block := "version: 1\npath: app.zip\n"
+	for i := range maxYAMLDepth + 1 {
+		block += strings.Repeat(" ", i) + "child:\n"
+	}
 	for name, data := range map[string]string{
+		"deep block":        block,
 		"nil pointer panic": "files: !00\n000000000",
 		"deep flow":         strings.Repeat("[", 200<<10),
 		"deep maps":         strings.Repeat("{a: ", 50<<10),
@@ -214,6 +219,23 @@ func TestHostileManifestsAreRejectedOrBounded(t *testing.T) {
 		t.Fatalf("err=%v rows=%d targets=%d partial=%v", err, len(m.Evidence), len(m.Targets), m.TargetsPartial)
 	}
 	t.Logf("parsed in %v", time.Since(start))
+}
+
+func TestLongTauriTargetsAreBounded(t *testing.T) {
+	platforms := map[string]map[string]string{}
+	for i := range maxEvidence + 1 {
+		key := strings.Repeat("x", maxEvidenceText) + fmt.Sprint(i)
+		platforms[key] = map[string]string{"url": "app.zip", "signature": "signed"}
+	}
+	data, err := json.Marshal(map[string]any{"version": "1", "platforms": platforms})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseTauriUpdate("latest.json", data, inventory{byName: map[string]bool{"app.zip": true}})
+	m := got["app.zip"]
+	if err != nil || len(m.Targets) > maxEvidence || !m.TargetsPartial {
+		t.Fatalf("err=%v targets=%d partial=%v", err, len(m.Targets), m.TargetsPartial)
+	}
 }
 
 // GitHub redirects every download. Later ranges must go straight to the signed

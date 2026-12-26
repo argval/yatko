@@ -39,16 +39,28 @@ func TestSiblingDMGGuessYieldsToEvidence(t *testing.T) {
 	}
 }
 
+// Motrix: latest-mac.yml lists every DMG without a CPU, including the one named universal.
+func TestNamedUniversalDMGIsNotAssumed(t *testing.T) {
+	assets := []github.Asset{{Name: "App-1.0-universal.dmg"}, {Name: "App-1.0-arm64.dmg"}}
+	for i := range assets {
+		assets[i].Artifact = &github.ArtifactMetadata{Status: "inspected", Targets: []github.ArtifactTarget{{Platform: "macos"}},
+			Evidence: []github.ArtifactEvidence{{Source: "latest-mac.yml", Field: "files.url", Value: assets[i].Name}}}
+	}
+	for _, arch := range []Arch{ARM64, AMD64} {
+		d := DecideAsset(assets, MacOS, arch, PickOpts{})
+		if !d.ShouldAutoSelect() || d.Asset.Name != "App-1.0-universal.dmg" {
+			t.Errorf("%s: %+v", arch, d)
+		}
+	}
+}
+
 func TestWithSiblingCPUsLeavesInputAlone(t *testing.T) {
 	assets := []github.Asset{{Name: "App.dmg"}, {Name: "App-arm64.dmg"}}
-	got := WithSiblingCPUs(assets)
-	if assets[0].Artifact != nil {
-		t.Fatal("caller's assets were changed")
+	got, narrowed := WithSiblingCPUs(assets, ARM64)
+	if !narrowed || assets[0].Artifact != nil {
+		t.Fatalf("narrowed=%v, input=%+v", narrowed, assets[0].Artifact)
 	}
 	if targets := FactsForAsset(got[0]).Targets; len(targets) != 1 || targets[0].Arch != string(AMD64) {
 		t.Fatalf("targets = %+v, want macOS amd64 only", targets)
-	}
-	if again := FactsForAsset(WithSiblingCPUs(got)[0]).Targets; len(again) != 1 {
-		t.Fatalf("second pass changed targets: %+v", again)
 	}
 }

@@ -41,6 +41,26 @@ func TestDecideUnlabelledDMGBesideARM64IsIntel(t *testing.T) {
 	}
 }
 
+// A side product in the same manifest must not win as the only "universal" DMG:
+// Jev still chooses between it and the main program. With an unknown CPU the
+// unlabelled DMGs keep their universal default, so the arm64 file is out.
+func TestDecideSideProductGetsNoUniversalBonus(t *testing.T) {
+	assets := []github.Asset{{Name: "App-1.0.dmg"}, {Name: "App-1.0-arm64.dmg"}, {Name: "AppHelper-1.0.dmg"}}
+	for i := range assets {
+		assets[i].Artifact = &github.ArtifactMetadata{Status: "inspected", Targets: []github.ArtifactTarget{{Platform: "macos"}},
+			Evidence: []github.ArtifactEvidence{{Source: "latest-mac.yml", Field: "files.url", Value: assets[i].Name}}}
+		m := picker.DescribeAsset(assets[i])
+		assets[i].Artifact = &m
+	}
+	for arch, want := range map[picker.Arch]string{picker.ARM64: "App-1.0-arm64.dmg", picker.AMD64: "App-1.0.dmg", picker.UnknownArch: "App-1.0.dmg"} {
+		c, fs := fakeJev(t, containing(want, 0.95))
+		d, _, err := c.Decide(context.Background(), "o/app", assets, picker.MacOS, arch, picker.PickOpts{})
+		if err != nil || name(d) != want || !d.ShouldAutoSelect() || fs.choices.Load() != 1 {
+			t.Errorf("%q: got %s choices=%d err=%v %v", arch, name(d), fs.choices.Load(), err, d.Reasons)
+		}
+	}
+}
+
 // The code guard reads product names and build numbers the same way as the
 // rule picker: wasm-pack and src-cli are programs, "-M1" is no CPU.
 func TestDecideGuardReadsProductNames(t *testing.T) {

@@ -2,6 +2,7 @@ package picker
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/argval/yatko/github"
@@ -66,7 +67,7 @@ func DecideAsset(assets []github.Asset, platform Platform, arch Arch, opts PickO
 		}
 	}
 
-	assets = WithSiblingCPUs(assets)
+	assets, narrowed := WithSiblingCPUs(assets, arch)
 	exts, ok := platformExts(platform)
 	if !ok {
 		return AssetDecision{
@@ -121,7 +122,7 @@ func DecideAsset(assets []github.Asset, platform Platform, arch Arch, opts PickO
 			}
 		}
 		universal := false
-		if platform == MacOS {
+		if platform == MacOS && !(narrowed && facts.AssumedUniversal) {
 			intel, arm := false, false
 			for _, t := range facts.Targets {
 				if t.Platform == string(MacOS) {
@@ -195,9 +196,11 @@ func DecideAsset(assets []github.Asset, platform Platform, arch Arch, opts PickO
 	// A GUI app and its companion CLI often share a release (LocalSend.dmg +
 	// LocalSend-CLI-macos-arm-64.tar.gz). The button means the main product, so
 	// CLI builds only compete when nothing else fits; all-CLI releases are unaffected.
+	// The same goes for src and wasm builds next to a plain one.
+	companions := slices.Concat([]string{"cli", "inso"}, catalog.Source, catalog.NonNative)
 	var mainProduct []scored
 	for _, c := range candidates {
-		if !hasBoundedKeyword(c.facts.Canonical, "cli") && !hasBoundedKeyword(c.facts.Canonical, "inso") {
+		if !slices.ContainsFunc(companions, func(kw string) bool { return hasBoundedKeyword(c.facts.Canonical, kw) }) {
 			mainProduct = append(mainProduct, c)
 		}
 	}

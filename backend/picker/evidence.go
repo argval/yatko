@@ -93,7 +93,7 @@ func FactsForAsset(asset github.Asset) ArtifactFacts {
 				f.Targets[i].Arch = string(AMD64)
 				target.Arch = string(ARM64)
 				f.Targets = append(f.Targets, target)
-				f.AssumedUniversal = true
+				f.AssumedUniversal = len(f.Arches) == 0 // "universal" in the name is no guess
 			}
 		}
 	}
@@ -223,8 +223,13 @@ func DescribeAsset(asset github.Asset) github.ArtifactMetadata {
 
 // WithSiblingCPUs treats an assumed-universal DMG as Intel when the same product
 // also ships an arm64 DMG and no Intel DMG. CPUs read from the file or its
-// manifest are not assumed, so they stay. The input is not changed.
-func WithSiblingCPUs(assets []github.Asset) []github.Asset {
+// manifest are not assumed, so they stay. narrowed tells the caller not to
+// prefer the release's other assumed-universal files (a helper app, -legacy).
+// An unknown visitor CPU changes nothing: Intel builds run on every Mac.
+func WithSiblingCPUs(assets []github.Asset, arch Arch) (out []github.Asset, narrowed bool) {
+	if arch == UnknownArch {
+		return assets, false
+	}
 	arm, intel := map[string]bool{}, map[string]bool{}
 	for _, a := range assets {
 		if f := Classify(a.Name); f.Extension == "dmg" && f.HasArch(ARM64) != f.HasArch(AMD64) {
@@ -234,9 +239,9 @@ func WithSiblingCPUs(assets []github.Asset) []github.Asset {
 		}
 	}
 	if len(arm) == 0 {
-		return assets
+		return assets, false
 	}
-	out := slices.Clone(assets)
+	out = slices.Clone(assets)
 	for i, a := range out {
 		f := FactsForAsset(a)
 		if key := dmgProduct(f.Canonical); !f.AssumedUniversal || !arm[key] || intel[key] {
@@ -246,9 +251,9 @@ func WithSiblingCPUs(assets []github.Asset) []github.Asset {
 		m.Targets = slices.DeleteFunc(m.Targets, func(t github.ArtifactTarget) bool { return t.Arch == string(ARM64) })
 		m.Evidence = slices.DeleteFunc(m.Evidence, func(e github.ArtifactEvidence) bool { return e == assumedUniversal })
 		m.Evidence = append(m.Evidence, github.ArtifactEvidence{Source: "release", Field: "arch", Value: "amd64, next to an arm64 DMG"})
-		out[i].Artifact = &m
+		out[i].Artifact, narrowed = &m, true
 	}
-	return out
+	return out, narrowed
 }
 
 // dmgProduct is a DMG name without its OS and CPU words, so builds of one

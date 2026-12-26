@@ -5,7 +5,7 @@ artifact metadata, then returns an `AssetDecision`. Known OS, CPU, and explicit
 libc conflicts are excluded before format preferences. A CPU token alone does
 not prove OS compatibility: OS evidence filters before CPU evidence, so an
 OS-unknown `app-arm64.tar.gz` cannot displace a confirmed-OS `App.dmg`.
-Companion `cli` builds only compete when nothing else fits the OS. On macOS a
+Companion `cli`, `src` and `wasm` builds only compete when nothing else fits the OS. On macOS a
 universal build wins over single-CPU builds. Cross-CPU fallbacks come only
 from the `emulation` table in `decide.go`, closest first: Windows x64 → x86;
 Windows ARM64 → x64 → x86; Apple Silicon → Intel (Rosetta). A native
@@ -19,7 +19,10 @@ status, confidence, reasons, and alternatives.
 same product and version also ships an arm64 DMG and no Intel DMG, the unlabelled
 one is the Intel build (`WithSiblingCPUs`, used by the rules and Jev). When both
 CPUs have their own DMG, the unlabelled one stays universal. CPUs read from the
-file or a manifest always win. Unlabelled `.zip` and `.pkg` files have no
+file or a manifest, or `universal` in the name, always win. After this rule
+applies, other unlabelled DMGs in the release (a helper app, `-legacy`) lose the
+universal preference. The rule is off when the visitor's CPU is unknown, because
+the Intel build runs on every Mac (Rosetta). Unlabelled `.zip` and `.pkg` files have no
 universal default, so this rule does not apply to them.
 
 **Primary decider:** with `TYPESAFE_API_KEY` set, Jev (`backend/jev`) answers
@@ -97,7 +100,8 @@ An untagged archive is unknown, not automatically source code. Explicit bounded
 `source`/`src` tokens still identify source archives, except as the first word of
 a name with a CPU (`src-cli_linux_amd64`). `wasm`/`wasi` mark a non-native file
 only when the name has no CPU (`wasm-pack-…-x86_64` is native). `m1`–`m4` mean
-Apple Silicon only in macOS names without another CPU, and an alias that starts
+Apple Silicon only in macOS names without another CPU, "Apple Silicon" in words
+means arm64, and an alias that starts
 or ends with a digit cannot touch another digit (`b13865` is not `386`).
 Edit this file, then copy it to `backend/picker/catalog.json` (`go:embed` for
 the container image). Tests fail if the copies drift.

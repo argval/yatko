@@ -30,6 +30,10 @@ const backend = Bun.serve({
   port: 0,
   fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path.startsWith("//")) {
+      // Mirror Vercel's edge router, which canonicalizes leading "//" with 308.
+      return new Response(null, { status: 308, headers: { Location: path.replace(/^\/+/, "/") } });
+    }
     backendCalls++;
     if (outage) return new Response(null, { status: 503 });
     switch (path) {
@@ -49,7 +53,8 @@ const backend = Bun.serve({
 
 const env = {
   ...process.env,
-  BACKEND_URL: backend.url.origin,
+  // Vercel service bindings inject BACKEND_URL with a trailing slash.
+  BACKEND_URL: `${backend.url.origin}/`,
   NEXT_TELEMETRY_DISABLED: "1",
 };
 

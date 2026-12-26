@@ -12,7 +12,7 @@ export const CONTACT_EMAIL = "anuragr.vallur@gmail.com";
 export const SAME_AS = [GITHUB_REPO_URL, GITHUB_PROFILE_URL, TWITTER_URL, PRODUCT_HUNT_URL];
 
 /** Last content review of the marketing pages; feeds "Last updated" lines and JSON-LD. */
-export const CONTENT_UPDATED = "2026-12-11";
+export const CONTENT_UPDATED = "2026-12-26";
 
 export const SITE_TAGLINE =
   "The download button GitHub forgot to add";

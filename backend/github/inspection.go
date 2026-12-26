@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"net/http"
 	"net/url"
@@ -33,7 +34,9 @@ const (
 	inspectSpan        = 256 << 10 // minimum bytes fetched on a cache miss
 	inspectHeadBytes   = 64 << 10  // bytes of an archive entry passed to header parsers
 	inspectMaxInflated = 8 << 20
-	inspectMaxBinaries = 2 // executables sniffed inside one archive
+	inspectMaxBinaries = 2   // executables sniffed inside one archive
+	maxEvidence        = 256 // evidence rows kept per file
+	maxEvidenceText    = 512 // bytes of file-controlled text kept per row field
 	maxDownloadHops    = 3
 )
 
@@ -60,8 +63,16 @@ var downloadHosts = map[string]bool{
 // may still be empty: missing evidence), and "failed" with a non-nil error for
 // transport errors or malformed content (errors.Is ErrMalformedArtifact).
 // A Target with an empty Platform means the CPU is known but the OS is not.
-func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (ArtifactMetadata, error) {
-	m := ArtifactMetadata{Role: "unknown", Status: "unsupported"}
+func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (m ArtifactMetadata, err error) {
+	m = ArtifactMetadata{Role: "unknown", Status: "unsupported"}
+	// Decoders run on hostile bytes outside the HTTP handler's goroutine, where
+	// a panic would stop the server.
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("artifact inspection panic (%s): %v", asset.Name, p)
+			m, err = ArtifactMetadata{Role: "unknown", Status: "failed"}, fmt.Errorf("%w: decoder panic", ErrMalformedArtifact)
+		}
+	}()
 	u, ok := releaseDownloadURL(asset)
 	if !ok {
 		note(&m, "", "inspection.skipped", "not an uploaded GitHub release download")
@@ -114,7 +125,7 @@ func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (ArtifactMeta
 	defer cancel()
 	f := c.openAsset(ctx, u, asset.Size)
 	m.Status = "inspected"
-	err := inspect(f, &m)
+	err = inspect(f, &m)
 	switch {
 	case f.err != nil && !errors.Is(f.err, errInspectLimit):
 		m.Status = "failed"
@@ -190,6 +201,11 @@ func (f *remoteFile) ReadAt(p []byte, off int64) (int, error) {
 	}
 	if off >= f.size {
 		return 0, io.EOF
+	}
+	// Cached bytes need no request, so check the deadline here: decoders must not
+	// keep running on them after it passes.
+	if err := f.ctx.Err(); err != nil {
+		return 0, f.fail(err)
 	}
 	want := min(int64(len(p)), f.size-off)
 	data := f.cached(off, want)
@@ -657,7 +673,8 @@ func inspectArchiveEntry(head []byte, m *ArtifactMetadata, at, name, bundle stri
 		observed.Targets = nil
 	}
 	observeRole(m, observed.Role)
-	m.Evidence = append(m.Evidence, observed.Evidence...)
+	addEvidence(m, observed.Evidence...)
+	m.TargetsPartial = m.TargetsPartial || observed.TargetsPartial
 	m.Conflicts = append(m.Conflicts, observed.Conflicts...)
 	for _, target := range observed.Targets {
 		addTarget(m, target)
@@ -719,13 +736,32 @@ func hasAnySuffix(s string, suffixes ...string) bool {
 	return false
 }
 
-// note appends inspection evidence; at names the archive entry, if any.
+// note records inspection evidence; at names the archive entry, if any.
 func note(m *ArtifactMetadata, at, field, value string) {
 	if at != "" {
-		field = at + ":" + field
+		field = clip(at) + ":" + field
 	}
-	m.Evidence = append(m.Evidence, ArtifactEvidence{Source: "inspection", Field: field, Value: value})
+	addEvidence(m, ArtifactEvidence{Source: "inspection", Field: field, Value: clip(value)})
 }
+
+// addEvidence skips duplicate rows and keeps at most maxEvidence. Reaching the
+// cap marks the file partial: parsers stop there, so later facts are unknown.
+func addEvidence(m *ArtifactMetadata, rows ...ArtifactEvidence) {
+	for _, e := range rows {
+		if evidenceFull(m) {
+			return
+		}
+		if !slices.Contains(m.Evidence, e) {
+			m.Evidence = append(m.Evidence, e)
+			m.TargetsPartial = m.TargetsPartial || evidenceFull(m)
+		}
+	}
+}
+
+func evidenceFull(m *ArtifactMetadata) bool { return len(m.Evidence) >= maxEvidence }
+
+// clip bounds text copied from a file, such as a tar path of up to 1 MiB.
+func clip(s string) string { return s[:min(len(s), maxEvidenceText)] }
 
 func addTarget(m *ArtifactMetadata, t ArtifactTarget) {
 	for _, have := range m.Targets {
@@ -817,7 +853,7 @@ func readELF(r io.ReaderAt, m *ArtifactMetadata, at string) error {
 	} else {
 		ph = nil
 	}
-	for i := 0; phentsize >= minEntry && i+phentsize <= len(ph); i += phentsize {
+	for i := 0; phentsize >= minEntry && i+phentsize <= len(ph) && !evidenceFull(m); i += phentsize {
 		p := ph[i:]
 		var off, size int64
 		if is64 {
@@ -1073,7 +1109,7 @@ func readMachO(r io.ReaderAt, m *ArtifactMetadata, at string, fallback ArtifactT
 	if k, _ := r.ReadAt(cmds, hdr); k < len(cmds) {
 		cmds = cmds[:k] // parse what the prefix holds
 	}
-	for i := 0; i < ncmds && len(cmds) >= 8; i++ {
+	for i := 0; i < ncmds && len(cmds) >= 8 && !evidenceFull(m); i++ {
 		cmd, size := bo.Uint32(cmds), int(bo.Uint32(cmds[4:]))
 		if size < 8 || size > len(cmds) {
 			break
@@ -1168,5 +1204,5 @@ func entryPrefix(at string) string {
 	if at == "" {
 		return ""
 	}
-	return at + ": "
+	return clip(at) + ": "
 }

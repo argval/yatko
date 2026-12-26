@@ -1,6 +1,6 @@
 import { checkBotId } from "botid/server";
 import { NextResponse } from "next/server";
-import { BACKEND_FETCH_TIMEOUT_MS, BACKEND_URL, backendHeaders } from "@/lib/backend-env";
+import { BACKEND_FETCH_TIMEOUT_MS, backendHeaders, backendUrl, fetchBackend } from "@/lib/backend-env";
 
 /**
  * Homepage autocomplete. Runs on the frontend service so we can verify BotID
@@ -14,14 +14,12 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const q = url.searchParams.get("q") ?? "";
-  const target = new URL("/api/search", BACKEND_URL);
+  const target = backendUrl("/api/search");
   target.searchParams.set("q", q);
 
   try {
-    const res = await fetch(target, {
+    const res = await fetchBackend(target, {
       headers: { Accept: "application/json", ...backendHeaders(request.headers) },
-      // The secret header must not follow a redirect to another host.
-      redirect: "error",
       signal: AbortSignal.timeout(BACKEND_FETCH_TIMEOUT_MS),
       // Search responses are user-specific / short-lived; don't poison the
       // Next data cache with one visitor's autocomplete.
@@ -36,7 +34,8 @@ export async function GET(request: Request) {
         ...(retryAfter && { "Retry-After": retryAfter }),
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("search proxy failed:", error instanceof Error ? error.message : error);
     return NextResponse.json(
       { error: "Couldn't reach the search service. Try again in a moment." },
       { status: 502 },

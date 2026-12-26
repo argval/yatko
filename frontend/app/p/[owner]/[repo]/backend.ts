@@ -12,8 +12,9 @@ import {
   BACKEND_FETCH_REVALIDATE_SECONDS,
   BACKEND_FETCH_TIMEOUT_MS,
   BACKEND_RELEASE_TIMEOUT_MS,
-  BACKEND_URL,
   backendHeaders,
+  backendUrl,
+  fetchBackend,
 } from "@/lib/backend-env";
 
 export type MissingReason = "repo" | "releases" | "version" | "forbidden";
@@ -22,16 +23,23 @@ export type ReleaseResult = { ok: true; data: ReleaseData } | { ok: false; reaso
 const MAX_CHECKSUM_FILE_BYTES = 1 << 20;
 const SHA256_DIGEST_RE = /^sha256:([a-f0-9]{64})$/i;
 
+type Fetcher = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
 /**
  * GET with a hard deadline that covers the body too. The timer races the
  * request because Next drops the abort signal when it refreshes a stale entry.
  */
-async function cachedGet(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; text: string }> {
+async function cachedGet(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  fetcher: Fetcher = fetch,
+): Promise<{ status: number; text: string }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs} ms`)), timeoutMs);
   });
-  const request = fetch(url, {
+  const request = fetcher(url, {
     ...init,
     next: { revalidate: BACKEND_FETCH_REVALIDATE_SECONDS },
     signal: AbortSignal.timeout(timeoutMs),
@@ -44,8 +52,7 @@ async function cachedGet(url: string, init: RequestInit, timeoutMs: number): Pro
 }
 
 function backendGet(path: string, timeoutMs = BACKEND_FETCH_TIMEOUT_MS) {
-  // The secret header must not follow a redirect to another host.
-  return cachedGet(`${BACKEND_URL}${path}`, { headers: backendHeaders(), redirect: "error" }, timeoutMs);
+  return cachedGet(backendUrl(path).toString(), { headers: backendHeaders() }, timeoutMs, fetchBackend);
 }
 
 /** Load optional JSON. Throws on any failure so the caller can use a fallback. */

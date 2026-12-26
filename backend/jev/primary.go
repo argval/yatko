@@ -97,16 +97,15 @@ func (r record) decision(assets []github.Asset, platform picker.Platform, arch p
 // assetIdentity is what makes a release file "the same file" for the cache;
 // download counts are left out because they change on every download.
 type assetIdentity struct {
-	ID              int64                    `json:"id"`
-	Name            string                   `json:"name"`
-	Label           string                   `json:"label"`
-	State           string                   `json:"state"`
-	Digest          string                   `json:"digest"`
-	UpdatedAt       string                   `json:"updated_at"`
-	URL             string                   `json:"url"`
-	Size            int64                    `json:"size"`
-	ArchivePlatform string                   `json:"archive_platform"`
-	Artifact        *github.ArtifactMetadata `json:"artifact"`
+	ID        int64                    `json:"id"`
+	Name      string                   `json:"name"`
+	Label     string                   `json:"label"`
+	State     string                   `json:"state"`
+	Digest    string                   `json:"digest"`
+	UpdatedAt string                   `json:"updated_at"`
+	URL       string                   `json:"url"`
+	Size      int64                    `json:"size"`
+	Artifact  *github.ArtifactMetadata `json:"artifact"`
 }
 
 // key hashes everything that can change the answer: prompt and policy
@@ -124,7 +123,7 @@ func key(p prepared, model string, assets []github.Asset) string {
 	h.Write(body)
 	ids := make([]assetIdentity, len(assets))
 	for i, a := range assets {
-		ids[i] = assetIdentity{a.ID, a.Name, a.Label, a.State, a.Digest, a.UpdatedAt, a.BrowserDownloadURL, a.Size, a.ArchivePlatform, a.Artifact}
+		ids[i] = assetIdentity{a.ID, a.Name, a.Label, a.State, a.Digest, a.UpdatedAt, a.BrowserDownloadURL, a.Size, a.Artifact}
 	}
 	slices.SortFunc(ids, func(x, y assetIdentity) int { return cmp.Or(strings.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID)) })
 	idBody, _ := json.Marshal(ids)
@@ -216,7 +215,7 @@ func (p *Primary) Decide(ctx context.Context, repo string, assets []github.Asset
 // coalesces it with a pick that needs the same answer.
 func (p *Primary) Warm(ctx context.Context, repo, product string, assets []github.Asset) {
 	describable := describableAssets(assets)
-	if len(describable) == 0 || time.Now().UnixNano() < p.openUntil.Load() || !p.acquire() {
+	if len(describable) == 0 || len(describable) > maxDescribed || time.Now().UnixNano() < p.openUntil.Load() || !p.acquire() {
 		return
 	}
 	defer p.inFlight.Add(-1)

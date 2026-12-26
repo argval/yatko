@@ -804,6 +804,283 @@
         "app-win-arm64.exe"
       ],
       "expected": null
+    },
+    {
+      "name": "unlabelled-dmg-beside-arm64-is-intel",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "Beekeeper-Studio-6.3.7.dmg",
+        "Beekeeper-Studio-6.3.7-arm64.dmg"
+      ],
+      "expected": "Beekeeper-Studio-6.3.7-arm64.dmg"
+    },
+    {
+      "name": "unlabelled-dmg-beside-arm64-serves-intel",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "Beekeeper-Studio-6.3.7.dmg",
+        "Beekeeper-Studio-6.3.7-arm64.dmg"
+      ],
+      "expected": "Beekeeper-Studio-6.3.7.dmg"
+    },
+    {
+      "name": "unlabelled-mac-dmg-beside-mac-arm64-is-intel",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "siyuan-3.9.1-mac.dmg",
+        "siyuan-3.9.1-mac-arm64.dmg"
+      ],
+      "expected": "siyuan-3.9.1-mac-arm64.dmg"
+    },
+    {
+      "name": "unlabelled-dmg-beside-both-cpus-stays-universal",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "Gopeed-v1.9.3-macos.dmg",
+        "Gopeed-v1.9.3-macos-amd64.dmg",
+        "Gopeed-v1.9.3-macos-arm64.dmg"
+      ],
+      "expected": "Gopeed-v1.9.3-macos.dmg"
+    },
+    {
+      "name": "unlabelled-dmg-of-another-product-stays-universal",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "App-1.0.dmg",
+        "Helper-1.0-arm64.dmg"
+      ],
+      "expected": "App-1.0.dmg"
+    },
+    {
+      "name": "dmg-named-64-beside-arm64-is-intel",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "v2rayN-macos-64.dmg",
+        "v2rayN-macos-arm64.dmg"
+      ],
+      "expected": "v2rayN-macos-arm64.dmg"
+    },
+    {
+      "name": "named-universal-dmg-beats-unlabelled",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "Motrix-1.8.19.dmg",
+        "Motrix-1.8.19-arm64.dmg",
+        "Motrix-1.8.19-universal.dmg"
+      ],
+      "expected": "Motrix-1.8.19-universal.dmg"
+    },
+    {
+      "name": "milestone-m1-is-not-arm64",
+      "platform": "linux",
+      "arch": "arm64",
+      "assets": [
+        "kotlin-native-prebuilt-linux-x86_64-2.4.0-M1.tar.gz",
+        "kotlin-native-prebuilt-macos-aarch64-2.4.0-M1.tar.gz"
+      ],
+      "expected": null
+    },
+    {
+      "name": "build-number-is-not-386",
+      "platform": "linux",
+      "arch": "386",
+      "assets": [
+        "llama-b13865-bin-ubuntu-x64.zip",
+        "llama-b13865-bin-macos-arm64.zip"
+      ],
+      "expected": null
+    },
+    {
+      "name": "wasm-in-product-name",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz",
+        "wasm-pack-v0.13.1-aarch64-apple-darwin.tar.gz"
+      ],
+      "expected": "wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz"
+    },
+    {
+      "name": "src-in-product-name",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "src-cli_6.0.0_linux_amd64.tar.gz",
+        "src-cli_6.0.0_darwin_amd64.tar.gz"
+      ],
+      "expected": "src-cli_6.0.0_linux_amd64.tar.gz"
+    },
+    {
+      "name": "named-source-archive-stays-source",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-linux-amd64-source.tar.gz"
+      ],
+      "expected": null
+    },
+    {
+      "name": "bz2-binary-linux",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "restic_0.19.1_linux_amd64.bz2",
+        "restic_0.19.1_linux_arm64.bz2",
+        "restic_0.19.1_windows_amd64.zip",
+        "restic-0.19.1.tar.gz"
+      ],
+      "expected": "restic_0.19.1_linux_amd64.bz2"
+    },
+    {
+      "name": "tar-bz2-macos",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "goose-aarch64-apple-darwin.tar.bz2",
+        "goose-x86_64-apple-darwin.tar.bz2",
+        "goose-x86_64-unknown-linux-gnu.tar.bz2"
+      ],
+      "expected": "goose-aarch64-apple-darwin.tar.bz2"
+    },
+    {
+      "name": "tbz-linux",
+      "platform": "linux",
+      "arch": "arm64",
+      "assets": [
+        "tool-linux-arm64.tbz",
+        "tool-linux-amd64.tbz"
+      ],
+      "expected": "tool-linux-arm64.tbz"
+    },
+    {
+      "name": "tbz2-below-tar-gz",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-linux-amd64.tbz2",
+        "tool-linux-amd64.tar.gz"
+      ],
+      "expected": "tool-linux-amd64.tar.gz"
+    },
+    {
+      "name": "bz2-source-is-not-a-download",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-1.0.tar.bz2",
+        "tool-1.0-src.tar.bz2"
+      ],
+      "expected": null
+    },
+    {
+      "name": "windows-tar-gz",
+      "platform": "windows",
+      "arch": "amd64",
+      "assets": [
+        "listmonk_6.2.0_windows_amd64.tar.gz",
+        "listmonk_6.2.0_windows_arm64.tar.gz",
+        "listmonk_6.2.0_linux_amd64.tar.gz"
+      ],
+      "expected": "listmonk_6.2.0_windows_amd64.tar.gz"
+    },
+    {
+      "name": "windows-tar-gz-below-zip",
+      "platform": "windows",
+      "arch": "amd64",
+      "assets": [
+        "tool-windows-amd64.tar.gz",
+        "tool-windows-amd64.zip"
+      ],
+      "expected": "tool-windows-amd64.zip"
+    },
+    {
+      "name": "unlabelled-dmg-serves-unknown-mac-cpu",
+      "platform": "macos",
+      "arch": "",
+      "assets": [
+        "Joplin-3.7.21.dmg",
+        "Joplin-3.7.21-arm64.dmg"
+      ],
+      "expected": "Joplin-3.7.21.dmg"
+    },
+    {
+      "name": "side-product-dmg-gets-no-universal-bonus",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "App-1.0.dmg",
+        "App-1.0-arm64.dmg",
+        "AppHelper-1.0.dmg"
+      ],
+      "expected": null
+    },
+    {
+      "name": "legacy-dmg-gets-no-universal-bonus",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "App-1.0.dmg",
+        "App-1.0-arm64.dmg",
+        "App-1.0-legacy.dmg"
+      ],
+      "expected": null
+    },
+    {
+      "name": "x8664-is-intel",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "App-macos-x8664.dmg",
+        "App-macos-arm64.dmg"
+      ],
+      "expected": "App-macos-x8664.dmg"
+    },
+    {
+      "name": "apple-silicon-words-serve-arm64",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "App_Intel.dmg",
+        "App_Apple_Silicon.dmg"
+      ],
+      "expected": "App_Apple_Silicon.dmg"
+    },
+    {
+      "name": "apple-silicon-words-not-for-intel",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "App_Intel.dmg",
+        "App_Apple_Silicon.dmg"
+      ],
+      "expected": "App_Intel.dmg"
+    },
+    {
+      "name": "src-tool-beside-main-program",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "src-linux-amd64.tar.gz",
+        "app-linux-amd64.tar.gz"
+      ],
+      "expected": "app-linux-amd64.tar.gz"
+    },
+    {
+      "name": "wasm-build-beside-main-program",
+      "platform": "linux",
+      "arch": "amd64",
+      "assets": [
+        "tool-wasm-linux-x64.tar.gz",
+        "tool-linux-x64.tar.gz"
+      ],
+      "expected": "tool-linux-x64.tar.gz"
     }
   ]
 }

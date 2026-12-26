@@ -3,6 +3,7 @@ package picker
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/argval/yatko/github"
 )
@@ -11,6 +12,10 @@ import (
 // filename. The observed targets replace the filename's, so Jev's guard trusts
 // them; the rule picker still treats it as a conflict.
 const ConflictFilenameTargets = "filename targets conflict with observed targets"
+
+// assumedUniversal marks a DMG whose two CPUs are only the default for an
+// unlabelled DMG. WithSiblingCPUs may still narrow it.
+var assumedUniversal = github.ArtifactEvidence{Source: "filename", Field: "arch", Value: "universal assumed"}
 
 // FactsForAsset combines filename clues with observed release metadata.
 // Contradictions remain explicit and prevent automatic downloads.
@@ -23,21 +28,10 @@ func FactsForAsset(asset github.Asset) ArtifactFacts {
 	if f.FormatPlatform != "" && f.HasOtherPlatform(f.FormatPlatform) && !androidWithLinuxHost(f) {
 		f.Conflicts = append(f.Conflicts, "filename OS conflicts with package format")
 	}
-	if asset.ArchivePlatform != "" {
-		if len(f.Platforms) > 0 && !f.HasPlatform(Platform(asset.ArchivePlatform)) {
-			f.Conflicts = append(f.Conflicts, "filename OS conflicts with archive contents")
-		} else {
-			f.Platforms = []Platform{Platform(asset.ArchivePlatform)}
-			f.Inspection = "inspected"
-			f.Evidence = appendUnique(f.Evidence, "macOS app bundle in ZIP")
-			if !f.Source {
-				f.Role = "application"
-			}
-		}
-	}
 	f.Targets = filenameTargets(f)
 	if m := asset.Artifact; m != nil {
 		f.TargetsPartial, f.LauncherArch = m.TargetsPartial, m.LauncherArch
+		f.AssumedUniversal = slices.Contains(m.Evidence, assumedUniversal)
 		if m.Status != "" {
 			f.Inspection = m.Status
 		}
@@ -99,6 +93,7 @@ func FactsForAsset(asset github.Asset) ArtifactFacts {
 				f.Targets[i].Arch = string(AMD64)
 				target.Arch = string(ARM64)
 				f.Targets = append(f.Targets, target)
+				f.AssumedUniversal = len(f.Arches) == 0 // "universal" in the name is no guess
 			}
 		}
 	}
@@ -210,9 +205,6 @@ func DescribeAsset(asset github.Asset) github.ArtifactMetadata {
 	for _, clue := range Classify(asset.Name).Evidence {
 		m.Evidence = append(m.Evidence, github.ArtifactEvidence{Source: "filename", Field: "token", Value: clue})
 	}
-	if asset.ArchivePlatform != "" {
-		m.Evidence = append(m.Evidence, github.ArtifactEvidence{Source: "zip-directory", Field: "platform", Value: asset.ArchivePlatform})
-	}
 	if asset.Artifact != nil {
 		for _, e := range asset.Artifact.Evidence {
 			if e.Source != "filename" && !slices.Contains(m.Evidence, e) {
@@ -220,10 +212,65 @@ func DescribeAsset(asset github.Asset) github.ArtifactMetadata {
 			}
 		}
 	}
+	if f.AssumedUniversal {
+		m.Evidence = append(m.Evidence, assumedUniversal)
+	}
 	if m.Targets == nil {
 		m.Targets = []github.ArtifactTarget{}
 	}
 	return m
+}
+
+// WithSiblingCPUs treats an assumed-universal DMG as Intel when the same product
+// also ships an arm64 DMG and no Intel DMG. CPUs read from the file or its
+// manifest are not assumed, so they stay. narrowed tells the caller not to
+// prefer the release's other assumed-universal files (a helper app, -legacy).
+// An unknown visitor CPU changes nothing: Intel builds run on every Mac.
+func WithSiblingCPUs(assets []github.Asset, arch Arch) (out []github.Asset, narrowed bool) {
+	if arch == UnknownArch {
+		return assets, false
+	}
+	arm, intel := map[string]bool{}, map[string]bool{}
+	for _, a := range assets {
+		if f := Classify(a.Name); f.Extension == "dmg" && f.HasArch(ARM64) != f.HasArch(AMD64) {
+			key := dmgProduct(f.Canonical)
+			arm[key] = arm[key] || f.HasArch(ARM64)
+			intel[key] = intel[key] || f.HasArch(AMD64)
+		}
+	}
+	if len(arm) == 0 {
+		return assets, false
+	}
+	out = slices.Clone(assets)
+	for i, a := range out {
+		f := FactsForAsset(a)
+		if key := dmgProduct(f.Canonical); !f.AssumedUniversal || !arm[key] || intel[key] {
+			continue
+		}
+		m := DescribeAsset(a)
+		m.Targets = slices.DeleteFunc(m.Targets, func(t github.ArtifactTarget) bool { return t.Arch == string(ARM64) })
+		m.Evidence = slices.DeleteFunc(m.Evidence, func(e github.ArtifactEvidence) bool { return e == assumedUniversal })
+		m.Evidence = append(m.Evidence, github.ArtifactEvidence{Source: "release", Field: "arch", Value: "amd64, next to an arm64 DMG"})
+		out[i].Artifact, narrowed = &m, true
+	}
+	return out, narrowed
+}
+
+// dmgProduct is a DMG name without its OS and CPU words, so builds of one
+// product and version compare equal. A bare "64" means x64 (v2rayN-macos-64.dmg).
+func dmgProduct(canonical string) string {
+	words := strings.FieldsFunc(strings.TrimSuffix(canonical, ".dmg"), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return strings.Join(slices.DeleteFunc(words, func(w string) bool {
+		if slices.Contains([]string{"64", "apple", "silicon", "universal"}, w) || slices.Contains(platformAliases(MacOS), w) {
+			return true
+		}
+		for _, arch := range []Arch{AMD64, ARM64, ARM, X86} {
+			if slices.Contains(catalog.Architectures[string(arch)], w) {
+				return true
+			}
+		}
+		return false
+	}), " ")
 }
 
 // NeedsVerification blocks unchecked launchers and CPUs absent from a partial

@@ -96,7 +96,6 @@ func TestCompletedEvidenceSurvivesRestartAndGenericCacheExpiry(t *testing.T) {
 		ctx := context.Background()
 		asset := releaseAsset()
 		asset.Artifact = &github.ArtifactMetadata{Status: "inspected", Targets: []github.ArtifactTarget{{Platform: "wrong"}}}
-		asset.ArchivePlatform = "wrong"
 		if _, found, err := env.first.Lookup(ctx, asset); err != nil || found {
 			t.Fatalf("empty Lookup: found=%v err=%v", found, err)
 		}
@@ -107,7 +106,7 @@ func TestCompletedEvidenceSurvivesRestartAndGenericCacheExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 		worked, err := env.first.ProcessNext(ctx, func(_ context.Context, got github.Asset) (github.ArtifactMetadata, error) {
-			if got.Artifact != nil || got.ArchivePlatform != "" {
+			if got.Artifact != nil {
 				t.Error("caller enrichment reached full-file inspector")
 			}
 			return inspectedMetadata(), nil
@@ -124,7 +123,7 @@ func TestCompletedEvidenceSurvivesRestartAndGenericCacheExpiry(t *testing.T) {
 		if !r.Ready() || !reflect.DeepEqual(*r.Metadata, inspectedMetadata()) || r.Attempts != 1 {
 			t.Fatalf("completed evidence not retained: %+v", r)
 		}
-		if r.Asset.Artifact != nil || r.Asset.ArchivePlatform != "" {
+		if r.Asset.Artifact != nil {
 			t.Fatal("caller enrichment persisted")
 		}
 		if worked, err := restarted.ProcessNext(ctx, completedInspector); worked || err != nil {

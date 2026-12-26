@@ -25,12 +25,9 @@ import (
 //
 // promptVersion is hashed into Primary's cache key; bump it whenever the
 // questions, state shape or decision policy below change.
-const promptVersion = "hybrid-v6"
+const promptVersion = "hybrid-v7"
 
 const (
-	// NoCompatibleOption names "no file fits" in logs and tests; code decides
-	// it from fit tiers, so it is never a Choice option.
-	NoCompatibleOption = NoneOption
 	// InsufficientOption: several files run, but the facts cannot tell which one.
 	InsufficientOption = "not enough information"
 	// maxCandidates bounds one decision. Above it Decide errors and the rule
@@ -122,7 +119,7 @@ func describeFile(a github.Asset) fileInput {
 	if f.Role != "unknown" {
 		in.Role = f.Role
 	}
-	if observedArtifact(a.Artifact) || a.ArchivePlatform != "" {
+	if observedArtifact(a.Artifact) {
 		in.TargetSource = "file contents or publisher manifest"
 	}
 	for _, t := range f.Targets {
@@ -209,12 +206,14 @@ type prepared struct {
 	candidates  []github.Asset
 	describable []github.Asset
 	immediate   *picker.AssetDecision
+	narrowed    bool // an unlabelled DMG was read as Intel (picker.WithSiblingCPUs)
 }
 
 func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Platform, arch picker.Arch, opts picker.PickOpts) (prepared, error) {
 	if _, ok := osNames[platform]; !ok {
 		return prepared{immediate: &picker.AssetDecision{Status: "unknown", Confidence: picker.ConfidenceLow, Reasons: []string{"jev: operating system unknown"}}}, nil
 	}
+	assets, narrowed := picker.WithSiblingCPUs(assets, arch)
 	var candidates []github.Asset
 	unverified := false
 	for _, a := range assets {
@@ -253,6 +252,12 @@ func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Pla
 	if len(candidates) > maxCandidates {
 		return prepared{}, fmt.Errorf("jev: %d candidates exceeds limit %d", len(candidates), maxCandidates)
 	}
+	// Checked before any call, so a huge release costs nothing and is not a
+	// service failure for the shared breaker.
+	describable := describableAssets(assets)
+	if len(describable) > maxDescribed {
+		return prepared{}, fmt.Errorf("jev: %d files exceeds limit %d", len(describable), maxDescribed)
+	}
 	for _, a := range candidates {
 		if a.Name == InsufficientOption {
 			return prepared{}, fmt.Errorf("jev: asset name %q collides with an outcome option", a.Name)
@@ -278,7 +283,7 @@ func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Pla
 	if opts.ProductDescription != "" {
 		state["product"] = opts.ProductDescription
 	}
-	return prepared{repo: repo, state: state, candidates: candidates, describable: describableAssets(assets)}, nil
+	return prepared{repo: repo, state: state, candidates: candidates, describable: describable, narrowed: narrowed}, nil
 }
 
 // describableAssets is every real program in the release, whatever the visitor,
@@ -355,6 +360,14 @@ func judge(attrs FileAttrs, a github.Asset, platform picker.Platform, arch picke
 		}
 		observed = true
 	}
+	// One proven Mac CPU also replaces Jev's guess, or an Intel DMG could pass as universal.
+	if targets := picker.FactsForAsset(a).Targets; len(targets) == 1 && targets[0].Platform == string(picker.MacOS) {
+		for key, cpu := range cpuArch {
+			if string(cpu) == targets[0].Arch {
+				attrs.CPU = map[string]float64{key: 1}
+			}
+		}
+	}
 	switch {
 	case observedArtifact(a.Artifact):
 		payload := slices.ContainsFunc(a.Artifact.Evidence, func(e github.ArtifactEvidence) bool { return e.Source == "deep-inspection" })
@@ -424,7 +437,9 @@ func (c *Client) run(ctx context.Context, p prepared, platform picker.Platform, 
 		if !ok {
 			return picker.AssetDecision{}, Usage{}, fmt.Errorf("jev: no attributes for candidate %q", a.Name)
 		}
-		all = append(all, judge(at, a, platform, arch, opts))
+		j := judge(at, a, platform, arch, opts)
+		j.universal = j.universal && !(p.narrowed && picker.FactsForAsset(a).AssumedUniversal)
+		all = append(all, j)
 	}
 	pool := runnable(all)
 	if len(pool) == 0 {
@@ -578,7 +593,8 @@ func gate(f fit, pChosen, pFit float64, tier int, arch picker.Arch, opts picker.
 // validChoice checks a Choice answer against the options we sent: every
 // option has a finite probability in [0, 1], they sum to 1, nothing extra is
 // returned, and the choice is the most probable option. Probabilities arrive
-// rounded to 2 decimals, so a near-tie choice (0.45 vs 0.46) is still valid.
+// rounded to 2 decimals: the sum may be off by 0.005 per option, and a near-tie
+// choice (0.45 vs 0.46) is still valid.
 func validChoice(a answer, options []string) error {
 	if a.Type != "choice" || !unit(a.Confidence) {
 		return errors.New("jev: malformed response: invalid choice type or confidence")
@@ -586,18 +602,25 @@ func validChoice(a answer, options []string) error {
 	if len(a.Probabilities) != len(options) {
 		return fmt.Errorf("jev: malformed response: %d probabilities for %d options", len(a.Probabilities), len(options))
 	}
-	sum, top := 0.0, 0.0
+	sum, top, nonZero := 0.0, 0.0, 0
 	for _, o := range options {
 		p, ok := a.Probabilities[o]
 		if !ok || !unit(p) {
 			return fmt.Errorf("jev: malformed response: bad probability for %q", o)
 		}
 		sum += p
+		if p > 0 {
+			nonZero++
+		}
 		top = max(top, p)
+	}
+	rounded := len(options)
+	if sum > 1 { // zeros can hide lost mass, but never add any
+		rounded = nonZero
 	}
 	p, ok := a.Probabilities[a.Choice]
 	switch {
-	case math.Abs(sum-1) > 0.02:
+	case math.Abs(sum-1) > max(0.02, 0.005*float64(rounded)):
 		return fmt.Errorf("jev: malformed response: probabilities sum to %.3f", sum)
 	case !ok:
 		return fmt.Errorf("jev: malformed response: choice %q was not offered", a.Choice)

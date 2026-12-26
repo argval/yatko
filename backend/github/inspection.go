@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"compress/bzip2"
 	"compress/gzip"
 	"context"
@@ -167,13 +168,17 @@ func (c *Client) openAsset(ctx context.Context, rawURL string, size int64) *remo
 		if len(via) > maxDownloadHops {
 			return errors.New("too many download redirects")
 		}
-		if req.URL.Scheme != "https" || req.URL.User != nil || !downloadHosts[req.URL.Host] {
+		if !allowedDownload(req.URL) {
 			return fmt.Errorf("download redirect to %q refused", req.URL.Host)
 		}
 		req.Header.Del("Authorization")
 		return nil
 	}
 	return &remoteFile{ctx: ctx, client: &hc, url: rawURL, size: size}
+}
+
+func allowedDownload(u *url.URL) bool {
+	return u.Scheme == "https" && u.User == nil && downloadHosts[u.Host]
 }
 
 // remoteFile is an io.ReaderAt over HTTP range requests. Fetched spans are
@@ -183,6 +188,7 @@ type remoteFile struct {
 	ctx      context.Context
 	client   *http.Client
 	url      string
+	direct   string // signed URL that url redirected to, reused until it fails
 	size     int64
 	spans    []span
 	requests int
@@ -211,7 +217,7 @@ func (f *remoteFile) ReadAt(p []byte, off int64) (int, error) {
 	data := f.cached(off, want)
 	if data == nil {
 		var err error
-		if data, err = f.fetch(off, want, max(want, inspectSpan)); err != nil {
+		if data, err = f.fetch(off, want, max(want, f.nextSpan(off))); err != nil {
 			return 0, err
 		}
 	}
@@ -220,6 +226,18 @@ func (f *remoteFile) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// nextSpan doubles the last span when a read continues from it, so long
+// sequential reads need fewer round trips. Other reads get the minimum.
+func (f *remoteFile) nextSpan(off int64) int64 {
+	if len(f.spans) > 0 {
+		last := f.spans[len(f.spans)-1]
+		if n := int64(len(last.data)); off > last.off && off <= last.off+n {
+			return max(2*n, inspectSpan)
+		}
+	}
+	return inspectSpan
 }
 
 func (f *remoteFile) cached(off, n int64) []byte {
@@ -239,17 +257,14 @@ func (f *remoteFile) fetch(off, need, n int64) ([]byte, error) {
 	if f.requests >= inspectMaxRequests || n < need {
 		return nil, f.fail(errInspectLimit)
 	}
-	f.requests++
 	f.bytes += n
-	req, err := http.NewRequestWithContext(f.ctx, http.MethodGet, f.url, nil)
-	if err != nil {
-		return nil, f.fail(err)
+	resp, err := f.get(off, n)
+	if err == nil && f.direct != "" && resp.StatusCode >= 400 && f.requests < inspectMaxRequests {
+		// The signed URL has expired; ask the original URL for a new one.
+		resp.Body.Close()
+		f.direct = ""
+		resp, err = f.get(off, n)
 	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+n-1))
-	req.Header.Set("Accept", "application/octet-stream")
-	req.Header.Set("User-Agent", "Yatko/1.0")
-	// Download requests must not carry the GitHub API token.
-	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, f.fail(err)
 	}
@@ -262,6 +277,9 @@ func (f *remoteFile) fetch(off, need, n int64) ([]byte, error) {
 	case resp.StatusCode == http.StatusOK && off == 0:
 	default:
 		return nil, f.fail(fmt.Errorf("download range: HTTP %d", resp.StatusCode))
+	}
+	if resp.Request != nil && resp.Request.URL.String() != f.url && allowedDownload(resp.Request.URL) {
+		f.direct = resp.Request.URL.String()
 	}
 	limit := n
 	if resp.StatusCode == http.StatusPartialContent {
@@ -276,6 +294,20 @@ func (f *remoteFile) fetch(off, need, n int64) ([]byte, error) {
 	}
 	f.spans = append(f.spans, span{off, data})
 	return data, nil
+}
+
+// get sends one range request, to the signed URL when one is known.
+func (f *remoteFile) get(off, n int64) (*http.Response, error) {
+	f.requests++
+	req, err := http.NewRequestWithContext(f.ctx, http.MethodGet, cmp.Or(f.direct, f.url), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", off, off+n-1))
+	req.Header.Set("Accept", "application/octet-stream")
+	req.Header.Set("User-Agent", "Yatko/1.0")
+	// Download requests must not carry the GitHub API token.
+	return f.client.Do(req)
 }
 
 func (f *remoteFile) fail(err error) error {

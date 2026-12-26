@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -203,4 +204,81 @@ func TestHostileManifestsAreRejectedOrBounded(t *testing.T) {
 		t.Fatalf("err=%v rows=%d targets=%d partial=%v", err, len(m.Evidence), len(m.Targets), m.TargetsPartial)
 	}
 	t.Logf("parsed in %v", time.Since(start))
+}
+
+// GitHub redirects every download. Later ranges must go straight to the signed
+// URL, and back to the original one when the signature has expired.
+func TestRangesReuseRedirectTarget(t *testing.T) {
+	const signed = "https://release-assets.githubusercontent.com/signed/"
+	data := make([]byte, 5<<20)
+	open := func(t *testing.T) (*fakeDownloads, *remoteFile, Asset) {
+		s := newFakeDownloads(t)
+		asset := s.add("tool.bin", data)
+		s.files[signed+"1"] = data
+		s.redirects[asset.BrowserDownloadURL] = signed + "1"
+		return s, s.client().openAsset(context.Background(), asset.BrowserDownloadURL, asset.Size), asset
+	}
+	read := func(t *testing.T, f *remoteFile, off int64) {
+		t.Helper()
+		if _, err := f.ReadAt(make([]byte, 16), off); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("reuse", func(t *testing.T) {
+		s, f, _ := open(t)
+		for i := range int64(3) {
+			read(t, f, i<<20)
+		}
+		if got := strings.Join(s.hosts, " "); got != "github.com"+strings.Repeat(" release-assets.githubusercontent.com", 3) {
+			t.Fatalf("hosts = %s", got)
+		}
+	})
+	t.Run("expired", func(t *testing.T) {
+		s, f, asset := open(t)
+		read(t, f, 0)
+		delete(s.files, signed+"1") // now 404
+		s.files[signed+"2"], s.redirects[asset.BrowserDownloadURL] = data, signed+"2"
+		read(t, f, 1<<20)
+		read(t, f, 2<<20)
+		if s.requests != 6 || f.requests != 4 {
+			t.Fatalf("round trips = %d, budgeted requests = %d", s.requests, f.requests)
+		}
+	})
+	t.Run("expired without budget", func(t *testing.T) {
+		s, f, _ := open(t)
+		read(t, f, 0)
+		delete(s.files, signed+"1")
+		f.requests = inspectMaxRequests - 1
+		// A failed download is temporary; it must not be reported as a size limit.
+		if _, err := f.ReadAt(make([]byte, 16), 1<<20); err == nil || errors.Is(err, errInspectLimit) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("foreign host", func(t *testing.T) {
+		s, f, asset := open(t)
+		s.redirects[asset.BrowserDownloadURL] = "https://evil.example/x"
+		if _, err := f.ReadAt(make([]byte, 16), 0); err == nil || slices.Contains(s.hosts, "evil.example") {
+			t.Fatalf("err=%v hosts=%v", err, s.hosts)
+		}
+	})
+}
+
+func TestSequentialReadsGrowWithinBudget(t *testing.T) {
+	s := newFakeDownloads(t)
+	asset := s.add("tool.bin", make([]byte, 8<<20))
+	f := s.client().openAsset(context.Background(), asset.BrowserDownloadURL, asset.Size)
+	n, err := io.CopyBuffer(struct{ io.Writer }{io.Discard}, struct{ io.Reader }{io.NewSectionReader(f, 0, f.size)}, make([]byte, 4096))
+	if !errors.Is(err, errInspectLimit) || n != inspectMaxBytes || f.bytes != inspectMaxBytes || f.requests != 5 {
+		t.Fatalf("read %d bytes in %d requests (%d budgeted): %v", n, f.requests, f.bytes, err)
+	}
+	// Scattered reads keep the small minimum span.
+	f = s.client().openAsset(context.Background(), asset.BrowserDownloadURL, asset.Size)
+	for _, off := range []int64{4 << 20, 2 << 20, 6 << 20} {
+		if _, err := f.ReadAt(make([]byte, 16), off); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.bytes != 3*inspectSpan {
+		t.Fatalf("scattered reads used %d bytes", f.bytes)
+	}
 }

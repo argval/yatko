@@ -72,6 +72,10 @@ const inferredOSThreshold = 0.9
 // three questions per file. ponytail: sequential chunks; parallelize if big releases get slow.
 const filesPerRequest = 40
 
+// maxDescribed bounds one release at four sequential requests. That leaves room
+// in fetchTimeout for retries and the Choice; bigger releases use the rules.
+const maxDescribed = 4 * filesPerRequest
+
 // FileAttrs is what Jev believes about one file, independent of any visitor.
 type FileAttrs struct {
 	Name string
@@ -301,7 +305,7 @@ func withObservedTargets(a FileAttrs, targets []github.ArtifactTarget) FileAttrs
 // Yaak_x64.app.tar.gz).
 func appBundle(name string) bool {
 	n := strings.ToLower(name)
-	for _, ext := range []string{".app.zip", ".app.tar.gz", ".app.tgz", ".app.tar.xz"} {
+	for _, ext := range []string{".app.zip", ".app.tar.gz", ".app.tgz", ".app.tar.xz", ".app.tar.bz2", ".app.tbz"} {
 		if strings.HasSuffix(n, ext) {
 			return true
 		}

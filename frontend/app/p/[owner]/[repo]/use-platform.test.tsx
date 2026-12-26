@@ -108,6 +108,18 @@ describe("usePlatform", () => {
     expect(container.textContent).toBe("macos");
   });
 
+  test("an iPad with a Macintosh UA is iOS; a Mac without touch stays macOS", () => {
+    const setTouchPoints = (value: number) =>
+      Object.defineProperty(windowRef.navigator, "maxTouchPoints", { value, configurable: true });
+    setTouchPoints(5);
+    expect(detectPlatform()).toBe("ios");
+    setTouchPoints(0);
+    expect(detectPlatform()).toBe("macos");
+    activeUA = WIN_UA;
+    setTouchPoints(10);
+    expect(detectPlatform()).toBe("windows");
+  });
+
   test("detects windows/amd64 from a Windows Chrome UA", async () => {
     activeUA = WIN_UA;
     let last: ReturnType<typeof usePlatform> | undefined;

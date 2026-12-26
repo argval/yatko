@@ -31,6 +31,10 @@ func TestBuildReleasePicks(t *testing.T) {
 	if got.Filename != "tool-darwin-arm64.dmg" {
 		t.Fatalf("macos/arm64 = %q, want tool-darwin-arm64.dmg", got.Filename)
 	}
+	linux386 := buildReleasePicks([]github.Asset{{Name: "tool-linux-386.tar.gz"}, {Name: "tool-linux-amd64.tar.gz"}})
+	if got := linux386["linux/386"]; got.Filename != "tool-linux-386.tar.gz" {
+		t.Fatalf("linux/386 = %+v, want tool-linux-386.tar.gz", got)
+	}
 	if got := picks[releasePickKey(picker.IOS, picker.ARM64)]; got.Status != "incompatible" || got.Filename != "" {
 		t.Fatalf("ios should retain an explained abstention: %+v", got)
 	}

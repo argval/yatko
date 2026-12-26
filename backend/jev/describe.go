@@ -72,6 +72,10 @@ const inferredOSThreshold = 0.9
 // three questions per file. ponytail: sequential chunks; parallelize if big releases get slow.
 const filesPerRequest = 40
 
+// maxDescribed bounds one release at four sequential requests. That leaves room
+// in fetchTimeout for retries and the Choice; bigger releases use the rules.
+const maxDescribed = 4 * filesPerRequest
+
 // FileAttrs is what Jev believes about one file, independent of any visitor.
 type FileAttrs struct {
 	Name string

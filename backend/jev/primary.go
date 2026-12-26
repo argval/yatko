@@ -216,7 +216,7 @@ func (p *Primary) Decide(ctx context.Context, repo string, assets []github.Asset
 // coalesces it with a pick that needs the same answer.
 func (p *Primary) Warm(ctx context.Context, repo, product string, assets []github.Asset) {
 	describable := describableAssets(assets)
-	if len(describable) == 0 || time.Now().UnixNano() < p.openUntil.Load() || !p.acquire() {
+	if len(describable) == 0 || len(describable) > maxDescribed || time.Now().UnixNano() < p.openUntil.Load() || !p.acquire() {
 		return
 	}
 	defer p.inFlight.Add(-1)

@@ -28,6 +28,10 @@ var errUnsupportedCodec = fmt.Errorf("%w: unsupported codec", errInspectLimit)
 // dictionary could only be needed for bytes we would not read anyway.
 const decoderDictMax = inspectMaxInflated
 
+// xzMaxBlocks bounds dictionary allocations, one per block. xz -T0 writes blocks
+// of at least 1 MiB, so inspectMaxInflated output needs only 8 of them.
+const xzMaxBlocks = 64
+
 var (
 	inspectXZTar   = boundedTar("xz", newXZReader)
 	inspectZstdTar = boundedTar("zstd", newZstdReader)
@@ -140,6 +144,7 @@ func newXZReader(r io.Reader) (io.Reader, error) {
 // ponytail: single stream only; multi-stream .xz files end at the first index.
 type xzReader struct {
 	r        *countingReader
+	blocks   int
 	check    int
 	block    io.Reader
 	start    int64 // offset of the current block's compressed data
@@ -177,6 +182,9 @@ func (x *xzReader) nextBlock() error {
 	}
 	if size == 0 {
 		return io.EOF
+	}
+	if x.blocks++; x.blocks > xzMaxBlocks {
+		return fmt.Errorf("%w: more than %d xz blocks", errInspectLimit, xzMaxBlocks)
 	}
 	h := make([]byte, (int(size)+1)*4)
 	h[0] = size

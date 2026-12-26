@@ -32,7 +32,7 @@
 
 Two services (see `CLAUDE.md` for the full command list and architecture): Go backend in `backend/` on `:8080`, Next.js frontend in `frontend/` on `:3000`. `./dev.sh` runs both together; end-to-end testing needs both.
 
-- Toolchain: the backend needs Go 1.25+ (`backend/go.mod` pins `go 1.25.1`) and the frontend uses **Bun**, not npm. The VM snapshot ships Go 1.25 (symlinked at `/usr/local/bin/go`, ahead of the older distro `/usr/bin/go`) and Bun (`/usr/local/bin/bun`); the update script only refreshes project deps.
-- No env vars are required for local dev: `BACKEND_URL` defaults to `http://localhost:8080`, and the backend hits GitHub's public API unauthenticated. Redis is fully optional (cache no-ops without it; rate limiting falls back to process-local windows). Go tests use embedded miniredis.
+- Toolchain: the backend needs Go 1.26+ (`backend/go.mod` pins `go 1.26.0`) and the frontend uses **Bun**, not npm. The VM snapshot ships Go 1.25, which downloads the 1.26 toolchain on first use (symlinked at `/usr/local/bin/go`, ahead of the older distro `/usr/bin/go`) and Bun (`/usr/local/bin/bun`); the update script only refreshes project deps.
+- No env vars are required for local dev: `BACKEND_URL` defaults to `http://localhost:8080`, and the backend hits GitHub's public API unauthenticated. Redis is fully optional (without it the cache is in-process only; rate limiting falls back to process-local windows). Go tests use embedded miniredis.
 - Non-obvious caveat: heavy testing against real repos can hit GitHub's anonymous rate limits (60 req/hr). Set `GITHUB_TOKEN` (classic PAT, no scopes) on the backend to raise limits if resolving many repos.
 - Frontend has no lint script; `bun test` is the only frontend test entry. Backend: `go test ./...` and `go build ./...`.

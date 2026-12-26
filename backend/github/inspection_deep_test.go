@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -287,6 +288,18 @@ func TestDecodePBZX(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(out); string(got) != "070707first stored" {
 		t.Fatalf("decoded %q", got)
+	}
+	// Two blocks in one chunk, and a declared 1 GiB dictionary that is not allocated.
+	hostile := patchXZFilter(t, xzFixture(t, []byte("two blocks"), 5), 0x21, 36)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out, err = s.decodePBZX(write(stream(hostile)))
+	runtime.ReadMemStats(&after)
+	if got, _ := os.ReadFile(out); err != nil || string(got) != "two blocks" {
+		t.Fatalf("decoded %q: %v", got, err)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 2*pbzxMaxChunk {
+		t.Fatalf("allocated %d MiB", alloc>>20)
 	}
 	bad := stream([]byte("x"))
 	binary.BigEndian.PutUint64(bad[20:], pbzxMaxChunk+1)

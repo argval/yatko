@@ -92,12 +92,15 @@ func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
 	release, err := h.redirect.getRelease(c, owner, repo, version)
 	if err != nil {
 		log.Printf("page: error fetching release %q for %s/%s: %v", version, owner, repo, err)
-		status := httpStatusFromError(err)
+		noReleases := false
+		if httpStatusFromError(err) == http.StatusNotFound {
+			noReleases, err = h.explainNotFound(c.Request.Context(), owner, repo, version, err)
+		}
 		body := gin.H{"error": publicErrorMessage(err)}
-		if status == http.StatusNotFound && h.repoExists(c.Request.Context(), owner, repo, version, err) {
+		if noReleases {
 			body["reason"] = "no_releases"
 		}
-		c.JSON(status, body)
+		c.JSON(httpStatusFromError(err), body)
 		return
 	}
 
@@ -126,15 +129,18 @@ func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
 	c.JSON(http.StatusOK, payload)
 }
 
-// repoExists tells a repo without the wanted release from a missing repo. The
-// latest-release lookup already knows the answer; a tag lookup must ask.
-func (h *PageHandler) repoExists(ctx context.Context, owner, repo, version string, releaseErr error) bool {
+// explainNotFound tells a repo without the wanted release from a missing repo.
+// The latest-release lookup already knows; a tag needs a repo lookup, and when
+// that fails its error replaces the 404, because the repo may well exist.
+func (h *PageHandler) explainNotFound(ctx context.Context, owner, repo, version string, notFound error) (noReleases bool, err error) {
 	if version == "" {
 		var apiErr *github.APIError
-		return errors.As(releaseErr, &apiErr) && apiErr.NoReleases
+		return errors.As(notFound, &apiErr) && apiErr.NoReleases, notFound
 	}
-	_, err := h.redirect.getRepoMeta(ctx, owner, repo)
-	return err == nil
+	if _, err := h.redirect.getRepoMeta(ctx, owner, repo); err != nil {
+		return false, err
+	}
+	return true, notFound
 }
 
 // cacheRefreshRequested is deliberately private/no-store: an authorized

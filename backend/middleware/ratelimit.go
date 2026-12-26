@@ -23,12 +23,14 @@ const (
 	// internalLimit is the shared budget for internal calls without a visitor IP
 	// (page renders). They arrive from one address, so they share one counter.
 	internalLimit = 600
+	// internalKey marks a proven internal call in the gin context, which
+	// clients cannot write to.
+	internalKey = "yatko.internal"
 )
 
 // RateLimit throttles requests per client IP to limit requests per window,
-// returning 429 with a Retry-After header once exceeded. No-ops when the
-// limiter has no Redis configured; Redis errors fall back to an in-process
-// window inside ratelimit.Limiter.Allow.
+// returning 429 with a Retry-After header once exceeded. Without a working
+// Redis the limiter counts in in-process windows (see ratelimit.Limiter.Allow).
 func RateLimit(l *ratelimit.Limiter, limit int, window time.Duration) gin.HandlerFunc {
 	return rateLimit(l, "", limit, window)
 }
@@ -66,7 +68,13 @@ func rateLimit(l *ratelimit.Limiter, keyPrefix string, limit int, window time.Du
 }
 
 // isInternal reports whether the caller knows the shared secret. Without a
-// configured secret every caller is public.
+// configured secret every caller is public. It removes the header, because gin's
+// recovery can log request headers, and keeps the result for the next limiter.
 func isInternal(ctx *gin.Context, secret string) bool {
-	return secret != "" && subtle.ConstantTimeCompare([]byte(ctx.GetHeader(internalSecretHeader)), []byte(secret)) == 1
+	sent := ctx.GetHeader(internalSecretHeader)
+	ctx.Request.Header.Del(internalSecretHeader)
+	if secret != "" && subtle.ConstantTimeCompare([]byte(sent), []byte(secret)) == 1 {
+		ctx.Set(internalKey, true)
+	}
+	return ctx.GetBool(internalKey)
 }

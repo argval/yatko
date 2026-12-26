@@ -82,7 +82,7 @@ func TestSuggestCachesExactRepoLookup(t *testing.T) {
 			})
 			for range 3 {
 				items, err := a.Suggest(context.Background(), "acme/tool")
-				if err != nil || len(items) != tc.wantItems {
+				if (err != nil) != (tc.status == http.StatusServiceUnavailable) || len(items) != tc.wantItems {
 					t.Fatalf("items = %+v, %v; want %d", items, err, tc.wantItems)
 				}
 			}
@@ -90,5 +90,50 @@ func TestSuggestCachesExactRepoLookup(t *testing.T) {
 				t.Fatalf("GitHub calls = %d, want %d", n, tc.wantCalls)
 			}
 		})
+	}
+}
+
+// GitHub answers 422 for user:<unknown login>. That means "no repos", so the
+// result is complete and one lookup is enough.
+func TestSuggestCachesUnknownOwner(t *testing.T) {
+	for q, want := range map[string]struct {
+		items int
+		calls int32
+	}{"bun": {1, 2}, "bun/bun": {0, 2}} {
+		t.Run(q, func(t *testing.T) {
+			var calls atomic.Int32
+			a := newFakeAutocomplete(t, func(r *http.Request) (int, string) {
+				calls.Add(1)
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/repos/"):
+					return http.StatusNotFound, `{}`
+				case strings.Contains(r.URL.Query().Get("q"), "user:"):
+					return http.StatusUnprocessableEntity, `{"message":"Validation Failed"}`
+				}
+				return http.StatusOK, namedJSON
+			})
+			for range 10 {
+				if items, err := a.Suggest(context.Background(), q); err != nil || items == nil || len(items) != want.items {
+					t.Fatalf("items = %+v, %v; want %d", items, err, want.items)
+				}
+			}
+			if n := calls.Load(); n != want.calls {
+				t.Fatalf("GitHub calls = %d, want %d", n, want.calls)
+			}
+		})
+	}
+}
+
+// An unknown owner plus a failed name search leaves nothing to show. That is a
+// failure, not an empty answer.
+func TestSuggestReportsFailureWithNothingToShow(t *testing.T) {
+	a := newFakeAutocomplete(t, func(r *http.Request) (int, string) {
+		if strings.Contains(r.URL.Query().Get("q"), "user:") {
+			return http.StatusUnprocessableEntity, `{}`
+		}
+		return http.StatusServiceUnavailable, `{}`
+	})
+	if items, err := a.Suggest(context.Background(), "bun"); err == nil {
+		t.Fatalf("items = %+v, want an error", items)
 	}
 }

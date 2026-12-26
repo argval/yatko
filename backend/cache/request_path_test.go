@@ -182,3 +182,35 @@ func TestKeysFoldNamesAndKeepTags(t *testing.T) {
 		t.Error("two different releases share a key")
 	}
 }
+
+// Unicode lowercasing maps the Kelvin sign to "k". Such a name is a different
+// repo, so its 404 must not be stored under the real repo's key.
+func TestKeysKeepLookalikeNamesApart(t *testing.T) {
+	for _, name := range []string{"\u212aubernetes", "k\u0130nd"} {
+		if ReleaseKey(name, "x") == ReleaseKey(strings.ToLower(name), "x") {
+			t.Errorf("%q shares a key with another repo", name)
+		}
+	}
+	if got := LowerName("AZaz-09_.\u212a"); got != "azaz-09_.\u212a" {
+		t.Errorf("LowerName = %q", got)
+	}
+}
+
+// Visitors choose the key, so very long ones must not fill the failure memory.
+func TestLongKeysAreNotRemembered(t *testing.T) {
+	c := newTestCache(t, time.Hour)
+	c.noteFetch(strings.Repeat("x", 513), notFoundErr{})
+	c.noteFetch(strings.Repeat("x", 512), notFoundErr{})
+	if n := len(c.failures); n != 1 {
+		t.Fatalf("remembered %d keys, want only the 512-byte one", n)
+	}
+}
+
+func TestFailurePauseDoesNotRetainTransientError(t *testing.T) {
+	c := newTestCache(t, time.Hour)
+	err := errors.New("large partial response")
+	c.noteFetch("k", err)
+	if !c.RecentlyFailed("k") || errors.Is(c.recent("k"), err) {
+		t.Error("a pause should keep only a marker")
+	}
+}

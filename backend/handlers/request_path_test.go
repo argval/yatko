@@ -131,6 +131,28 @@ func TestMissingTagIsRemembered(t *testing.T) {
 	}
 }
 
+// When GitHub cannot say whether the repo exists, a missing tag must not be
+// reported as a missing repo.
+func TestMissingTagReportsFailedRepoLookup(t *testing.T) {
+	for repoStatus, want := range map[int]int{
+		http.StatusServiceUnavailable: http.StatusBadGateway,
+		http.StatusTooManyRequests:    http.StatusTooManyRequests,
+		http.StatusNotFound:           http.StatusNotFound,
+		http.StatusOK:                 http.StatusNotFound,
+	} {
+		f := newGitHubFake(t, func(path string) (int, http.Header, string) {
+			if path == "/repos/acme/tool" {
+				return repoStatus, nil, `{}`
+			}
+			return http.StatusNotFound, nil, `{}`
+		})
+		w := f.get("/api/release/acme/tool/v9")
+		if w.Code != want || strings.Contains(w.Body.String(), "no_releases") != (repoStatus == http.StatusOK) {
+			t.Errorf("repo lookup %d: got %d %s, want %d", repoStatus, w.Code, w.Body, want)
+		}
+	}
+}
+
 // Every endpoint must report GitHub's real failure, not "not found" or "private".
 func TestUpstreamFailuresKeepTheirStatus(t *testing.T) {
 	for name, tc := range map[string]struct {

@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/http"
 	"regexp"
 	"slices"
 	"sort"
@@ -86,7 +87,7 @@ func (a *Autocomplete) Suggest(ctx context.Context, q string) ([]github.SearchRe
 
 	items, err := cache.FetchCachedWithTTL(ctx, a.cache, key, cache.SearchSoftTTL, func(ctx context.Context, etag string) ([]github.SearchRepo, string, bool, error) {
 		if kind == KindSlug {
-			found, newETag, notModified, err := a.gh.SearchRepositories(ctx, SlugAPIQuery(owner, repo), etag)
+			found, newETag, notModified, err := a.searchOwned(ctx, SlugAPIQuery(owner, repo), etag)
 			if err != nil || notModified || hasRepo(found, owner, repo) {
 				return found, newETag, notModified, err
 			}
@@ -100,12 +101,26 @@ func (a *Autocomplete) Suggest(ctx context.Context, q string) ([]github.SearchRe
 	})
 	var partial *partialError
 	if errors.As(err, &partial) {
+		if len(partial.items) == 0 {
+			return nil, partial.err
+		}
 		log.Printf("search: %q: %v", q, err)
 		items = partial.items
 	} else if err != nil {
 		return nil, err
 	}
 	return trimSuggestions(RankSuggestions(items, q)), nil
+}
+
+// searchOwned runs a user:<login> search. GitHub answers 422 when the login does
+// not exist, which means that the owner has no repos and is not a failure.
+func (a *Autocomplete) searchOwned(ctx context.Context, query, etag string) ([]github.SearchRepo, string, bool, error) {
+	items, newETag, notModified, err := a.gh.SearchRepositories(ctx, query, etag)
+	var apiErr *github.APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnprocessableEntity {
+		return []github.SearchRepo{}, "", false, nil
+	}
+	return items, newETag, notModified, err
 }
 
 // searchBare runs owner-browse and keyword search in parallel, then dedupes.
@@ -129,7 +144,7 @@ func (a *Autocomplete) searchBare(ctx context.Context, q string) ([]github.Searc
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		owned, _, _, ownedErr = a.gh.SearchRepositories(ctx, queries[0], "")
+		owned, _, _, ownedErr = a.searchOwned(ctx, queries[0], "")
 	}()
 	go func() {
 		defer wg.Done()
@@ -221,35 +236,6 @@ func Classify(q string) (Kind, string, string) {
 		return KindSlug, owner, repo
 	}
 	return KindBare, "", ""
-}
-
-// FilterItems keeps repos that still match a longer typed query. Rules match
-// Classify so optimistic/prefix filtering cannot disagree with ranking.
-func FilterItems(items []github.SearchRepo, q string) []github.SearchRepo {
-	out := make([]github.SearchRepo, 0, len(items))
-	kind, owner, repo := Classify(q)
-	if kind == KindSlug {
-		owner = strings.ToLower(owner)
-		repo = strings.ToLower(repo)
-		for _, item := range items {
-			if strings.ToLower(item.Owner) != owner {
-				continue
-			}
-			if strings.HasPrefix(strings.ToLower(item.Repo), repo) {
-				out = append(out, item)
-			}
-		}
-		return out
-	}
-	for _, item := range items {
-		slug := strings.ToLower(item.Owner + "/" + item.Repo)
-		if strings.Contains(slug, q) ||
-			strings.Contains(strings.ToLower(item.Repo), q) ||
-			strings.Contains(strings.ToLower(item.Owner), q) {
-			out = append(out, item)
-		}
-	}
-	return out
 }
 
 // quoteKeyword wraps q so GitHub will not interpret -, :, etc. as operators.

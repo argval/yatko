@@ -14,7 +14,13 @@ const (
 	failurePause = 30 * time.Second
 	// maxFailures bounds the memory a flood of unknown repos can use.
 	maxFailures = 10_000
+	// maxFailureKey is the longest key to remember. Real names are far shorter,
+	// but visitors choose the text.
+	maxFailureKey = 512
 )
+
+// Only a 404 needs its original error. Other failures can carry large partial results.
+var errPaused = errors.New("refresh paused")
 
 type failure struct {
 	err   error
@@ -37,6 +43,9 @@ func (m *failureMemory) noteFetch(key string, err error) {
 		delete(m.failures, key)
 		return
 	}
+	if len(key) > maxFailureKey {
+		return
+	}
 	now := time.Now()
 	if len(m.failures) >= maxFailures {
 		for k, f := range m.failures {
@@ -51,6 +60,8 @@ func (m *failureMemory) noteFetch(key string, err error) {
 	pause := failurePause
 	if isNotFound(err) {
 		pause = notFoundTTL
+	} else {
+		err = errPaused
 	}
 	m.failures[key] = failure{err: err, until: now.Add(pause)}
 }

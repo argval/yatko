@@ -23,7 +23,7 @@ const warmRepoMetaBudget = 5 * time.Second
 func (h *RedirectHandler) pick(c *gin.Context, owner, repo string, release *github.Release) assetPick {
 	assets := release.Assets
 	// GitHub names ignore case; one spelling keeps Jev answers and offers shared.
-	owner, repo = strings.ToLower(owner), strings.ToLower(repo)
+	owner, repo = cache.LowerName(owner), cache.LowerName(repo)
 	p := resolveAssetPick(c)
 	if h.Primary != nil {
 		if decision, ok := h.offeredDownload(c, owner, repo, release, p); ok {
@@ -62,7 +62,7 @@ func (h *RedirectHandler) warmPick(parent context.Context, owner, repo string, a
 		metaCtx, cancel := context.WithTimeout(ctx, warmRepoMetaBudget)
 		meta, _ := h.getRepoMeta(metaCtx, owner, repo)
 		cancel()
-		h.Primary.Warm(ctx, strings.ToLower(owner+"/"+repo), strings.TrimSpace(meta.Description), assets)
+		h.Primary.Warm(ctx, cache.LowerName(owner)+"/"+cache.LowerName(repo), strings.TrimSpace(meta.Description), assets)
 	}()
 }
 

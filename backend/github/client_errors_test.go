@@ -104,7 +104,7 @@ func TestOversizedReleaseListKeepsCompleteReleases(t *testing.T) {
 	if r, _, _, err := c.GetLatestRelease(context.Background(), "acme", "tool", ""); err != nil || r.TagName != "v1" {
 		t.Fatalf("prerelease fallback = %v, %v", r, err)
 	}
-	for name, bad := range map[string]string{"no complete release": list(maxAPIResponseSize), "malformed": `[{"tag_name":"v1"},{oops}]`, "not a list": `{}`} {
+	for name, bad := range map[string]string{"no complete release": list(maxAPIResponseSize), "malformed": `[{"tag_name":"v1"},{oops}]`, "not a list": `{}`, "null": `null`} {
 		reply = bad
 		if _, _, _, err := c.GetReleases(context.Background(), "acme", "tool", ""); err == nil {
 			t.Errorf("%s: want an error", name)
@@ -139,6 +139,34 @@ func TestGetReleaseByTagEscapesTag(t *testing.T) {
 		back, err := url.PathUnescape(escaped)
 		if !ok || strings.Contains(escaped, "/") || err != nil || back != tag || got.RawQuery != "" {
 			t.Errorf("tag %q sent as %q", tag, got)
+		}
+	}
+}
+
+// Error bodies stay in memory with a remembered failure, so they are clipped.
+func TestErrorBodyIsClipped(t *testing.T) {
+	c := fakeClient(func(*http.Request) (int, map[string]string, string) {
+		return http.StatusNotFound, nil, strings.Repeat("x", 1<<20)
+	})
+	_, _, _, err := c.GetRepo(context.Background(), "acme", "tool", "")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || len(apiErr.Message) != maxErrorBody {
+		t.Fatalf("message = %d bytes, want %d", len(err.Error()), maxErrorBody)
+	}
+}
+
+// The cut can fall anywhere in a release, so any decode error there is fine.
+// A shorter reply was not cut: the same error then means a bad reply.
+func TestDecodeReleasesAcceptsAnyCut(t *testing.T) {
+	for _, tail := range []string{"", ",", ",{", `,{"tag_name":"v2`, `,{"tag_name":"\u00`, `,{"draft":tr`, `,{"assets":[{"size":1`, `,{"draft":}`, `,{"draft":"no"}`} {
+		short := `[{"tag_name":"v1"}` + tail
+		if got, err := decodeReleases[Release]([]byte(short)); err == nil {
+			t.Errorf("uncut reply %q = %d releases, want an error", short, len(got))
+		}
+		pad := strings.Repeat(" ", maxAPIResponseSize-len(short))
+		got, err := decodeReleases[Release]([]byte(pad + short))
+		if err != nil || len(got) != 1 || got[0].TagName != "v1" {
+			t.Errorf("cut at %q = %d releases, %v; want v1", tail, len(got), err)
 		}
 	}
 }

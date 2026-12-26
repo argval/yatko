@@ -3,8 +3,8 @@ package handlers
 import (
 	"log"
 	"net/http"
-	"strings"
 
+	"github.com/argval/yatko/cache"
 	"github.com/argval/yatko/github"
 	"github.com/gin-gonic/gin"
 )
@@ -96,7 +96,7 @@ func (h *LinkHandler) handle(c *gin.Context, owner, repo, version string) {
 		c.JSON(http.StatusNotFound, linkResponse(release, p))
 		return
 	}
-	h.redirect.rememberDownload(c, strings.ToLower(owner), strings.ToLower(repo), release, p) // same spelling as pick
+	h.redirect.rememberDownload(c, cache.LowerName(owner), cache.LowerName(repo), release, p) // same spelling as pick
 	logPickerShadow(owner, repo, p)
 	c.JSON(http.StatusOK, linkResponse(release, p))
 }

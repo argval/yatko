@@ -148,7 +148,18 @@ func DescriptionKey(owner, repo string) string {
 }
 
 func repoKey(owner, repo string) string {
-	return strings.ToLower(owner + "/" + repo)
+	return LowerName(owner) + "/" + LowerName(repo)
+}
+
+// LowerName folds the case of an owner or repo name. Only A-Z change: Unicode
+// folding would turn other characters, such as the Kelvin sign, into ASCII ones.
+func LowerName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, name)
 }
 
 // SearchKey builds the cache key for a normalized GitHub repo search query.
@@ -309,8 +320,9 @@ func loadAndStore[T any](
 	return next.Value, nil
 }
 
-// Invalidate deletes the cached entry and any remembered failure for key. The next FetchCached call for key is a full cache miss (no
-// ETag to revalidate against) and re-fetches from origin.
+// Invalidate deletes the cached entry for key and any remembered failure. The
+// next FetchCached call for key is a full cache miss (no ETag to revalidate
+// against) and re-fetches from origin.
 func (c *Cache) Invalidate(ctx context.Context, key string) error {
 	c.noteFetch(key, nil)
 	if c.l1 != nil {

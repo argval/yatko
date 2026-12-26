@@ -109,3 +109,22 @@ func TestRetryAfterIsNeverZero(t *testing.T) {
 		t.Fatalf("status %d, Retry-After %q; want 429 and 1", w.Code, got)
 	}
 }
+
+// Gin prints request headers when a handler panics, so the secret must be gone
+// by then. The second limiter on a route must still know the call is internal.
+func TestSecretIsRemovedAfterTheCheck(t *testing.T) {
+	r := limitedRouter(t, testSecret, time.Minute)
+	l := ratelimit.New()
+	var leaked string
+	r.GET("/both", RateLimit(l, 100, time.Minute), RateLimitPrefixed(l, "search:", 1, time.Minute), func(c *gin.Context) {
+		leaked = c.GetHeader("X-Yatko-Internal-Secret")
+	})
+	for _, visitor := range []string{"203.0.113.1", "203.0.113.2"} {
+		if w := send(r, "/both", "10.0.0.1", testSecret, visitor); w.Code != http.StatusOK || leaked != "" {
+			t.Fatalf("visitor %s = %d, header after the check = %q", visitor, w.Code, leaked)
+		}
+	}
+	if send(r, "/both", "10.0.0.2", "guess", "203.0.113.3"); leaked != "" {
+		t.Fatalf("wrong secret stayed in the request: %q", leaked)
+	}
+}

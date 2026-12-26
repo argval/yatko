@@ -140,6 +140,9 @@ const (
 	// maxAPIResponseSize caps JSON API responses (releases, repo metadata) at 5 MB,
 	// generous enough for releases with hundreds of assets.
 	maxAPIResponseSize = 5 << 20
+	// maxErrorBody caps the error text kept in an APIError, which the cache may
+	// remember.
+	maxErrorBody = 4 << 10
 	// rateLimitReserve is the headroom kept below GitHub's rate limit. Once
 	// remaining requests drop below this, new fetches are refused so that
 	// repos already in cache.Cache keep serving their last known-good value
@@ -300,7 +303,7 @@ func (c *Client) checkStatus(resp *http.Response) error {
 	if resp.StatusCode == http.StatusOK {
 		return nil
 	}
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	status := resp.StatusCode
 	if status == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "") {
 		status = http.StatusTooManyRequests
@@ -377,23 +380,35 @@ func (c *Client) GetLatestRelease(ctx context.Context, owner, repo, etag string)
 }
 
 // decodeReleases reads a release list that maxAPIResponseSize may have cut: one
-// release with thousands of files can take over 2 MB. It keeps the complete
-// releases (newest first) and fails only when not even one is complete.
+// release with thousands of files can take over 2 MB. A cut list keeps its
+// complete releases (newest first) and fails only when there are none.
 func decodeReleases[T any](body []byte) ([]T, error) {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	if start, err := dec.Token(); err != nil || start != json.Delim('[') {
-		return nil, fmt.Errorf("decoding releases: not a list (%v)", err)
+	var releases []T
+	err := json.Unmarshal(body, &releases)
+	if err == nil && releases == nil {
+		return nil, errors.New("decoding releases: expected a list, got null")
 	}
-	releases := []T{}
+	if err == nil {
+		return releases, nil
+	}
+	err = fmt.Errorf("decoding releases: %w", err)
+	if len(body) < maxAPIResponseSize {
+		return nil, err
+	}
+	releases = nil
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if start, tokenErr := dec.Token(); tokenErr != nil || start != json.Delim('[') {
+		return nil, err
+	}
 	for dec.More() {
 		var release T
-		if err := dec.Decode(&release); err != nil {
-			if errors.Is(err, io.ErrUnexpectedEOF) && len(releases) > 0 {
-				break
-			}
-			return nil, fmt.Errorf("decoding releases: %w", err)
+		if dec.Decode(&release) != nil {
+			break
 		}
 		releases = append(releases, release)
+	}
+	if len(releases) == 0 {
+		return nil, err
 	}
 	return releases, nil
 }
@@ -569,7 +584,7 @@ func (c *Client) SearchRepositories(ctx context.Context, query, etag string) ([]
 	return items, resp.Header.Get("ETag"), false, nil
 }
 
-// GetREADME fetches the raw README content for a repo, capped at maxREADMESize.
+// GetREADME fetches the raw README content for a repo, clipped to maxMarkdownBytes.
 // A missing README (404) is not an error — it returns ("", "", false, nil).
 func (c *Client) GetREADME(ctx context.Context, owner, repo, etag string) (string, string, bool, error) {
 	if err := c.checkBudget(); err != nil {

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // overlappingFatMachO points 8 universal slices at one 1 MiB Mach-O whose load
@@ -173,4 +174,33 @@ func TestXZToolMultiBlockTar(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHostileManifestsAreRejectedOrBounded(t *testing.T) {
+	inv := inventory{byName: map[string]bool{"app.zip": true}}
+	for name, data := range map[string]string{
+		"nil pointer panic": "files: !00\n000000000",
+		"deep flow":         strings.Repeat("[", 200<<10),
+		"deep maps":         strings.Repeat("{a: ", 50<<10),
+		"deep sequences":    strings.Repeat("- ", 100<<10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseElectronUpdate("latest.yml", []byte(data), ArtifactTarget{Platform: "windows"}, inv); !errors.Is(err, ErrMalformedArtifact) {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+	var many strings.Builder
+	many.WriteString(`{"dist_version":"1","artifacts":{`)
+	for i := range 20_000 {
+		fmt.Fprintf(&many, `"%d":{"name":"app.zip","kind":"k%d","target_triples":["cpu%d-os%d"]},`, i, i, i, i)
+	}
+	many.WriteString(`"z":{}}}`)
+	start := time.Now()
+	got, err := parseDistManifest("dist-manifest.json", []byte(many.String()), inv)
+	m := got["app.zip"]
+	if err != nil || len(m.Evidence) > maxEvidence || len(m.Targets) > maxEvidence || !m.TargetsPartial {
+		t.Fatalf("err=%v rows=%d targets=%d partial=%v", err, len(m.Evidence), len(m.Targets), m.TargetsPartial)
+	}
+	t.Logf("parsed in %v", time.Since(start))
 }

@@ -66,7 +66,7 @@ export function HomeSearchForm({
               placeholder="Search repos or paste owner/repo"
               autoComplete="off"
               spellCheck={false}
-              className="w-full px-4 py-3 pr-10 rounded-xl border border-border bg-surface text-base placeholder:text-muted/60 focus:outline-none focus:ring-2 focus:ring-foreground/15 transition-[box-shadow,border-color] duration-200"
+              className="w-full px-4 py-3 pr-10 rounded-xl border border-border bg-surface text-base placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-foreground/60 transition-[box-shadow,border-color] duration-200"
             />
             {loading && (
               <span

@@ -7,8 +7,8 @@ export function CopyButton({
   text,
   label = "Copy to clipboard",
   size = 16,
-  // size-6 (24px) meets WCAG 2.5.8 minimum touch target.
-  className = "shrink-0 inline-flex size-6 items-center justify-center rounded text-foreground/30 hover:text-foreground/60 transition-colors",
+  // 24px icon box; the pseudo-element makes the hit area 44px without moving the layout.
+  className = "relative shrink-0 inline-flex size-6 items-center justify-center rounded text-muted hover:text-foreground transition-colors after:absolute after:-inset-2.5",
 }: {
   text: string;
   label?: string;

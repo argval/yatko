@@ -25,7 +25,7 @@ export function AllDownloads({ assets }: { assets: Asset[] }) {
       <PlatformFilterToggle disabled={!detected?.platform} checked={filterEnabled} onChange={setFilterEnabled} />
 
       {visible.length === 0 && (
-        <p className="text-sm text-foreground/40 py-2">
+        <p className="text-sm text-muted py-2">
           {filterEnabled && detected?.platform
             ? `No assets found for ${platformLabels[detected.platform]}. Try unchecking the filter.`
             : "No downloads available for this release."}
@@ -45,18 +45,18 @@ export function AllDownloads({ assets }: { assets: Asset[] }) {
                 <span className="grid flex-1 gap-1 min-w-0">
                   <span className="text-sm font-mono truncate">{asset.name}</span>
                   {platformLabel && (
-                    <span className="w-fit max-w-full text-xs font-medium px-1.5 py-0.5 rounded-md bg-foreground/10 text-foreground/60">
+                    <span className="w-fit max-w-full text-xs font-medium px-1.5 py-0.5 rounded-md bg-foreground/10 text-foreground/70">
                       {platformLabel}
                     </span>
                   )}
                 </span>
                 <span className="flex items-center gap-3 shrink-0">
                   {asset.download_count > 0 && (
-                    <span className="text-xs text-foreground/30 hidden sm:inline">
+                    <span className="text-xs text-muted hidden sm:inline">
                       {compactCount.format(asset.download_count)}↓
                     </span>
                   )}
-                  <span className="text-xs text-foreground/40">{formatSize(asset.size)}</span>
+                  <span className="text-xs text-muted">{formatSize(asset.size)}</span>
                 </span>
               </a>
             </li>

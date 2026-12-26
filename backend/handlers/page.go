@@ -8,6 +8,7 @@ import (
 
 	"github.com/argval/yatko/cache"
 	"github.com/argval/yatko/github"
+	"github.com/argval/yatko/picker"
 	"github.com/gin-gonic/gin"
 )
 
@@ -105,6 +106,9 @@ func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
 	} else {
 		setPublicDataCacheControl(c)
 	}
+	// Labels only: an Intel DMG beside an arm64 one must not be listed for both
+	// CPUs. The picker below still gets the original facts.
+	shown, _ := picker.WithSiblingCPUs(release.Assets, picker.ARM64)
 	payload := gin.H{
 		"owner":        owner,
 		"repo":         repo,
@@ -114,7 +118,7 @@ func (h *PageHandler) handle(c *gin.Context, owner, repo, version string) {
 		"published_at": release.PublishedAt,
 		"html_url":     release.HTMLURL,
 		"prerelease":   release.Prerelease,
-		"assets":       release.Assets,
+		"assets":       shown,
 	}
 	// Rule-only mode can precompute target picks. Jev uses /api/link with real
 	// visitor context, so here it only warms the visitor-independent part.

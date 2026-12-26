@@ -67,7 +67,7 @@ func (s *fakeDownloads) serve(r *http.Request) (*http.Response, error) {
 	}
 	b = min(b, len(data)-1)
 	h := http.Header{"Content-Range": {fmt.Sprintf("bytes %d-%d/%d", a, b, len(data))}}
-	return &http.Response{StatusCode: http.StatusPartialContent, Header: h, Body: io.NopCloser(bytes.NewReader(data[a : b+1]))}, nil
+	return &http.Response{StatusCode: http.StatusPartialContent, Header: h, Body: io.NopCloser(bytes.NewReader(data[a : b+1])), Request: r}, nil
 }
 
 func fixture(t *testing.T, name string) []byte {

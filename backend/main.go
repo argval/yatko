@@ -62,7 +62,7 @@ func main() {
 // newServer bounds slow and idle connections. It sets no WriteTimeout, because
 // a cold /dl may need many seconds before it can answer.
 func newServer(addr string, handler http.Handler) *http.Server {
-	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	return &http.Server{Addr: addr, Handler: middleware.HeadAsGet(handler), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 }
 
 // newRouter wires every route. Gin runs in release mode unless GIN_MODE is set.
@@ -85,6 +85,7 @@ func newRouter(ghClient *github.Client, redisCache *cache.Cache, limiter *rateli
 	// raw socket address instead of Gin's default (trust X-Forwarded-For from
 	// anyone), which would let a client spoof its own rate-limit identity.
 	_ = r.SetTrustedProxies(nil)
+	r.NoRoute(handlers.NotFound)
 
 	// Frontend and backend are Vercel services sharing one origin, so only
 	// same-origin requests ever reach this API - no CORS policy needed.

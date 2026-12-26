@@ -70,3 +70,14 @@ func TestServerDefaults(t *testing.T) {
 		t.Errorf("timeouts: header=%s idle=%s write=%s", s.ReadHeaderTimeout, s.IdleTimeout, s.WriteTimeout)
 	}
 }
+
+func TestServerRoutesHeadAsGet(t *testing.T) {
+	server := newServer(":0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Seen-Method", r.Method)
+	}))
+	w := httptest.NewRecorder()
+	server.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodHead, "/health", nil))
+	if got := w.Header().Get("Seen-Method"); got != http.MethodGet {
+		t.Fatalf("router saw %s, want GET", got)
+	}
+}

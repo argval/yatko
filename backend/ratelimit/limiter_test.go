@@ -2,10 +2,14 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/x509"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/alicebob/miniredis/v2/server"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -160,5 +164,39 @@ func TestAllow_PausesUnreachableRedis(t *testing.T) {
 	}
 	if allowed, _, _ := l.Allow(context.Background(), "1.2.3.4", 1, time.Minute); allowed {
 		t.Fatal("local window should still enforce the limit while Redis is paused")
+	}
+}
+
+// A Redis that stops answering on an open connection must not hold a request
+// past its deadline.
+func TestAllow_StalledRedisHonorsDeadline(t *testing.T) {
+	certServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer certServer.Close()
+	mr := miniredis.NewMiniRedis()
+	if err := mr.StartTLS(certServer.TLS.Clone()); err != nil {
+		t.Fatal(err)
+	}
+	defer mr.Close()
+	t.Setenv("REDIS_URL", "rediss://"+mr.Addr()+"?read_timeout=1s&max_retries=2")
+	l := New()
+	defer l.client.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(certServer.Certificate())
+	l.client.Options().TLSConfig.RootCAs = roots
+	if err := l.client.Ping(context.Background()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	defer close(release)
+	mr.Server().SetPreHook(func(*server.Peer, string, ...string) bool { <-release; return true })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	begin := time.Now()
+	if allowed, _, err := l.Allow(ctx, "1.2.3.4", 1, time.Minute); err != nil || !allowed {
+		t.Fatalf("want the local window to answer, got allowed=%v err=%v", allowed, err)
+	}
+	if elapsed := time.Since(begin); elapsed > 500*time.Millisecond {
+		t.Fatalf("limiter waited %s for a stalled Redis", elapsed)
 	}
 }

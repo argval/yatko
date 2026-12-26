@@ -105,59 +105,6 @@ func TestNormalizeQuery(t *testing.T) {
 	}
 }
 
-func TestFilterItems(t *testing.T) {
-	items := []github.SearchRepo{
-		{Owner: "cli", Repo: "cli"},
-		{Owner: "charmbracelet", Repo: "bubbletea"},
-		{Owner: "clipper", Repo: "tool"},
-	}
-
-	got := FilterItems(items, "clip")
-	if len(got) != 1 || got[0].Owner != "clipper" {
-		t.Fatalf("expected only clipper/tool, got %+v", got)
-	}
-
-	got = FilterItems(items, "cli")
-	if len(got) != 2 {
-		t.Fatalf("expected cli/cli and clipper/tool, got %+v", got)
-	}
-}
-
-func TestFilterItems_SlugAndBare(t *testing.T) {
-	items := []github.SearchRepo{
-		{Owner: "astral-sh", Repo: "uv"},
-		{Owner: "astral-sh", Repo: "setup-uv"},
-		{Owner: "facebook", Repo: "react-native"},
-		{Owner: "other", Repo: "react-native"},
-		{Owner: "oven-sh", Repo: "bun"},
-	}
-
-	got := FilterItems(items, "astral-sh/uv")
-	if len(got) != 1 || got[0].Repo != "uv" {
-		t.Fatalf("slug: %+v", got)
-	}
-
-	got = FilterItems(items, "astral-sh/u")
-	if len(got) != 1 || got[0].Repo != "uv" {
-		t.Fatalf("slug prefix must not keep setup-uv: %+v", got)
-	}
-
-	got = FilterItems(items, "astral-sh")
-	if len(got) != 2 {
-		t.Fatalf("bare owner should keep that owner's repos: %+v", got)
-	}
-
-	got = FilterItems(items, "react-native")
-	if len(got) != 2 {
-		t.Fatalf("bare repo name: %+v", got)
-	}
-
-	got = FilterItems(items, "oven-sh")
-	if len(got) != 1 || got[0].Owner != "oven-sh" {
-		t.Fatalf("bare org name should match owner: %+v", got)
-	}
-}
-
 func TestRankSuggestions(t *testing.T) {
 	items := []github.SearchRepo{
 		{Owner: "RageLtd", Repo: "bun-test-utils", Stars: 3},

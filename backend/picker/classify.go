@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -164,13 +165,17 @@ func archAliasHits(name string) []aliasHit {
 	return selectLongestHits(hits)
 }
 
+// appleChip reports the m1-m4 aliases of arm64 in catalog.json.
+func appleChip(kw string) bool {
+	return len(kw) == 2 && kw[0] == 'm' && isDigit(kw[1])
+}
+
 // Classify extracts structured facts from a release asset filename.
 func Classify(name string) ArtifactFacts {
 	canonical := canonicalizeName(name)
 	f := ArtifactFacts{
 		Original:  name,
 		Canonical: canonical,
-		NonNative: isNonNative(canonical),
 	}
 
 	for p, entry := range catalog.Platforms {
@@ -189,14 +194,19 @@ func Classify(name string) ArtifactFacts {
 		}
 	}
 
+	mac := f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")
 	hits := archAliasHits(canonical)
+	// "M1" is also a milestone (2.4.0-M1), so it means Apple Silicon only in a
+	// macOS name that has no other CPU.
+	if !mac || slices.ContainsFunc(hits, func(h aliasHit) bool { return !appleChip(h.kw) }) {
+		hits = slices.DeleteFunc(hits, func(h aliasHit) bool { return appleChip(h.kw) })
+	}
 	for _, hit := range hits {
 		// Electron uses win32 as an OS namespace even for x64 and ARM64.
 		if hit.kw == "win32" && len(hits) > 1 {
 			continue
 		}
 		a := Arch(hit.key)
-		mac := f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")
 		if hit.kw == "arm" && mac {
 			a = ARM64
 		}
@@ -206,7 +216,7 @@ func Classify(name string) ArtifactFacts {
 		f.Arches = appendUniqueArch(f.Arches, a)
 		f.Evidence = appendUnique(f.Evidence, hit.kw)
 	}
-	if (f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")) && hasBoundedKeyword(canonical, "universal") {
+	if mac && hasBoundedKeyword(canonical, "universal") {
 		f.Arches = []Arch{AMD64, ARM64}
 		f.Evidence = appendUnique(f.Evidence, "universal")
 	}
@@ -216,7 +226,9 @@ func Classify(name string) ArtifactFacts {
 		f.Evidence = appendUnique(f.Evidence, "apple")
 	}
 
-	f.Source = sourceArchive(canonical, f.Platforms, f.Arches)
+	f.Source = sourceArchive(canonical, len(f.Arches) > 0)
+	// With a native CPU, wasm or wasi is part of the product name (wasm-pack).
+	f.NonNative = len(f.Arches) == 0 && isNonNative(canonical)
 
 	if key, entry, ok := matchFormat(canonical); ok {
 		f.Extension = key

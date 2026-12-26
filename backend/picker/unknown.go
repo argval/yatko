@@ -1,7 +1,5 @@
 package picker
 
-import "strings"
-
 var catalogKeywordList []string
 
 func init() {
@@ -61,7 +59,11 @@ func UnknownTokens(name string) []string {
 	}
 	covered := make([]bool, len(canonical))
 	for _, kw := range catalogKeywordList {
-		markBoundedMatches(covered, canonical, kw)
+		for _, span := range boundedKeywordSpans(canonical, kw) {
+			for i := span.start; i < span.end; i++ {
+				covered[i] = true
+			}
+		}
 	}
 	for i := 0; i < len(canonical); i++ {
 		if canonical[i] >= '0' && canonical[i] <= '9' {
@@ -93,35 +95,6 @@ func UnknownTokens(name string) []string {
 		tokens = append(tokens, tok)
 	}
 	return tokens
-}
-
-func markBoundedMatches(covered []bool, name, kw string) {
-	if kw == "" {
-		return
-	}
-	kwStartsWithLetter := isLower(kw[0])
-	kwEndsWithLetter := isLower(kw[len(kw)-1])
-	start := 0
-	for {
-		rel := strings.Index(name[start:], kw)
-		if rel == -1 {
-			return
-		}
-		idx := start + rel
-		beforeOK := !kwStartsWithLetter || idx == 0 || !isLower(name[idx-1])
-		afterIdx := idx + len(kw)
-		afterOK := !kwEndsWithLetter || afterIdx == len(name) || !isLower(name[afterIdx])
-		if beforeOK && afterOK {
-			end := afterIdx
-			if end > len(covered) {
-				end = len(covered)
-			}
-			for i := idx; i < end; i++ {
-				covered[i] = true
-			}
-		}
-		start = idx + 1
-	}
 }
 
 // HarvestUnknownTokens counts unexplained tokens across asset names.

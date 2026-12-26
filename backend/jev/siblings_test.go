@@ -40,3 +40,23 @@ func TestDecideUnlabelledDMGBesideARM64IsIntel(t *testing.T) {
 		}
 	}
 }
+
+// The code guard reads product names and build numbers the same way as the
+// rule picker: wasm-pack and src-cli are programs, "-M1" is no CPU.
+func TestDecideGuardReadsProductNames(t *testing.T) {
+	c, _ := fakeJev(t, picks("", 0.95))
+	for _, tc := range []struct {
+		name string
+		arch picker.Arch
+		want bool
+	}{
+		{"wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz", picker.AMD64, true},
+		{"src-cli_6.0.0_linux_amd64.tar.gz", picker.AMD64, true},
+		{"kotlin-native-prebuilt-linux-x86_64-2.4.0-M1.tar.gz", picker.ARM64, false},
+	} {
+		d, _, err := c.Decide(context.Background(), "o/r", assetsNamed(tc.name), picker.Linux, tc.arch, picker.PickOpts{})
+		if err != nil || d.ShouldAutoSelect() != tc.want {
+			t.Errorf("%s: selected=%v err=%v, want %v", tc.name, d.ShouldAutoSelect(), err, tc.want)
+		}
+	}
+}

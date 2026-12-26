@@ -47,7 +47,8 @@ type Visitor struct {
 // An explicit platform/arch query-param always wins. Otherwise the UA is
 // parsed (including curl/wget triples like x86_64-apple-darwin). Opaque
 // browser UAs stay unknown; script/CLI clients (curl, wget, CI, AI agents)
-// default to linux/amd64 so a bare /dl/owner/repo is useful.
+// default to linux/amd64 so a bare /dl/owner/repo is useful. The amd64 default
+// skips Android, where nearly every device is ARM.
 func ResolveVisitor(platformParam, archParam, userAgent string, script bool) Visitor {
 	var v Visitor
 
@@ -86,7 +87,7 @@ func ResolveVisitor(platformParam, archParam, userAgent string, script bool) Vis
 	default:
 		if a := DetectArch(userAgent); a != UnknownArch {
 			v.Arch, v.ArchSource = a, SourceUA
-		} else if script {
+		} else if script && v.Platform != Android {
 			v.Arch, v.ArchSource = AMD64, SourceDefault
 		} else {
 			v.Arch, v.ArchSource = UnknownArch, SourceUA
@@ -110,7 +111,8 @@ func ResolvePlatform(platformParam, userAgent string) Platform {
 }
 
 // DetectArch attempts to derive the CPU architecture from a User-Agent string.
-// Returns UnknownArch when the UA doesn't carry enough signal.
+// Returns UnknownArch when the UA doesn't carry enough signal. WOW64 means a
+// 32-bit browser on 64-bit Windows.
 func DetectArch(userAgent string) Arch {
 	ua := strings.ToLower(userAgent)
 	switch {
@@ -118,9 +120,9 @@ func DetectArch(userAgent string) Arch {
 		return ARM64
 	case strings.Contains(ua, "armv7") || strings.Contains(ua, "armv6") || strings.Contains(ua, "armhf") || hasBoundedKeyword(ua, "arm"):
 		return ARM
-	case strings.Contains(ua, "x86_64") || strings.Contains(ua, "amd64") || strings.Contains(ua, "win64") || strings.Contains(ua, "x64"):
+	case strings.Contains(ua, "x86_64") || strings.Contains(ua, "amd64") || strings.Contains(ua, "win64") || strings.Contains(ua, "x64") || strings.Contains(ua, "wow64"):
 		return AMD64
-	case strings.Contains(ua, "i386") || strings.Contains(ua, "i686") || strings.Contains(ua, "wow64"):
+	case strings.Contains(ua, "i386") || strings.Contains(ua, "i686"):
 		return X86
 	default:
 		return UnknownArch

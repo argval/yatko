@@ -145,6 +145,7 @@ func TestDetectArch_CLITriples(t *testing.T) {
 		{ua: "charm-client/1.0", want: UnknownArch},
 		{ua: "curl/8.5.0 (x86_64-w64-mingw32)", want: AMD64},
 		{ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", want: AMD64},
+		{ua: "Mozilla/5.0 (Windows NT 10.0; WOW64; rv:115.0) Gecko/20100101 Firefox/115.0", want: AMD64},
 		{ua: "curl/8.5.0", want: UnknownArch},
 	}
 	for _, tc := range cases {
@@ -203,6 +204,22 @@ func TestResolveVisitor_ScriptDefaultsAndOverrides(t *testing.T) {
 			script:   true,
 			wantP:    MacOS, wantA: ARM64,
 			wantPS: SourceQuery, wantAS: SourceQuery,
+		},
+		{
+			name:     "script default CPU does not apply to Android",
+			platform: "android",
+			ua:       "curl/8.5.0",
+			script:   true,
+			wantP:    Android, wantA: UnknownArch,
+			wantPS: SourceQuery, wantAS: SourceUA,
+		},
+		{
+			name:     "script default CPU still applies to macOS",
+			platform: "macos",
+			ua:       "curl/8.5.0",
+			script:   true,
+			wantP:    MacOS, wantA: AMD64,
+			wantPS: SourceQuery, wantAS: SourceDefault,
 		},
 		{
 			name:   "browser mac UA is not the script default",

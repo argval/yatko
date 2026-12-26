@@ -51,12 +51,12 @@ export function BelowFoldSections({
     <div ref={ref} id="downloads" className="space-y-8 scroll-mt-8">
       {ready ? (
         <>
-          <AllDownloads assets={assets} />
+          {assets.length > 0 && <AllDownloads assets={assets} />}
           <ShareLinks owner={owner} repo={repo} />
         </>
       ) : (
         <>
-          {sectionFallback}
+          {assets.length > 0 && sectionFallback}
           {sectionFallback}
         </>
       )}

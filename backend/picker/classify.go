@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,6 +41,8 @@ type ArtifactFacts struct {
 	Inspection     string
 	TargetsPartial bool
 	LauncherArch   string
+	// AssumedUniversal: Intel plus Apple Silicon is only the unlabelled-DMG default.
+	AssumedUniversal bool
 	// FormatPlatform is set only when the extension itself implies an OS
 	// (exe → windows, dmg → macos). Generic archives leave it empty.
 	FormatPlatform Platform
@@ -73,18 +76,6 @@ func (f ArtifactFacts) HasArch(a Arch) bool {
 func (f ArtifactFacts) HasOtherPlatform(p Platform) bool {
 	for _, got := range f.Platforms {
 		if got != p {
-			return true
-		}
-	}
-	return false
-}
-
-func (f ArtifactFacts) HasOtherArch(want Arch) bool {
-	if want == UnknownArch {
-		return false
-	}
-	for _, got := range f.Arches {
-		if got != want {
 			return true
 		}
 	}
@@ -162,19 +153,24 @@ func archAliasHits(name string) []aliasHit {
 	return selectLongestHits(hits)
 }
 
+// Apple chip names can also be product names or version milestones.
+func appleChip(kw string) bool {
+	return strings.HasSuffix(kw, "silicon") || len(kw) == 2 && kw[0] == 'm' && isDigit(kw[1])
+}
+
 // Classify extracts structured facts from a release asset filename.
 func Classify(name string) ArtifactFacts {
 	canonical := canonicalizeName(name)
 	f := ArtifactFacts{
 		Original:  name,
 		Canonical: canonical,
-		NonNative: isNonNative(canonical),
 	}
 
-	for p, entry := range catalog.Platforms {
-		for _, kw := range entry.Aliases {
+	// Fixed order, not map order: these facts are hashed into cache keys.
+	for _, p := range []Platform{Windows, MacOS, Linux, Android, IOS} {
+		for _, kw := range platformAliases(p) {
 			if hasBoundedKeyword(canonical, kw) {
-				f.Platforms = appendUniquePlatform(f.Platforms, Platform(p))
+				f.Platforms = appendUniquePlatform(f.Platforms, p)
 				f.Evidence = appendUnique(f.Evidence, kw)
 				break
 			}
@@ -187,14 +183,18 @@ func Classify(name string) ArtifactFacts {
 		}
 	}
 
+	mac := f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")
 	hits := archAliasHits(canonical)
+	// Only infer an Apple chip for a Mac build with no explicit CPU.
+	if !mac || slices.ContainsFunc(hits, func(h aliasHit) bool { return !appleChip(h.kw) }) {
+		hits = slices.DeleteFunc(hits, func(h aliasHit) bool { return appleChip(h.kw) })
+	}
 	for _, hit := range hits {
 		// Electron uses win32 as an OS namespace even for x64 and ARM64.
 		if hit.kw == "win32" && len(hits) > 1 {
 			continue
 		}
 		a := Arch(hit.key)
-		mac := f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")
 		if hit.kw == "arm" && mac {
 			a = ARM64
 		}
@@ -204,7 +204,7 @@ func Classify(name string) ArtifactFacts {
 		f.Arches = appendUniqueArch(f.Arches, a)
 		f.Evidence = appendUnique(f.Evidence, hit.kw)
 	}
-	if (f.HasPlatform(MacOS) || strings.HasSuffix(canonical, ".dmg") || strings.HasSuffix(canonical, ".pkg")) && hasBoundedKeyword(canonical, "universal") {
+	if mac && hasBoundedKeyword(canonical, "universal") {
 		f.Arches = []Arch{AMD64, ARM64}
 		f.Evidence = appendUnique(f.Evidence, "universal")
 	}
@@ -214,7 +214,9 @@ func Classify(name string) ArtifactFacts {
 		f.Evidence = appendUnique(f.Evidence, "apple")
 	}
 
-	f.Source = sourceArchive(canonical, f.Platforms, f.Arches)
+	f.Source = sourceArchive(canonical, len(f.Arches) > 0)
+	// With a native CPU, wasm or wasi is part of the product name (wasm-pack).
+	f.NonNative = len(f.Arches) == 0 && isNonNative(canonical)
 
 	if key, entry, ok := matchFormat(canonical); ok {
 		f.Extension = key
@@ -225,27 +227,20 @@ func Classify(name string) ArtifactFacts {
 		f.Evidence = appendUnique(f.Evidence, "."+key)
 	}
 
-	for libc, kws := range catalog.Libc {
-		for _, kw := range kws {
-			if hasBoundedKeyword(canonical, kw) {
-				switch libc {
-				case "musl":
-					f.HasMusl = true
-					f.Libc = LibcMusl
-				case "gnu":
-					f.HasGNU = true
-					if f.Libc == LibcAny {
-						f.Libc = LibcGNU
-					}
-				case "static":
-					f.HasStatic = true
-					if f.Libc == LibcAny {
-						f.Libc = LibcStatic
-					}
-				}
-				f.Evidence = appendUnique(f.Evidence, kw)
-				break
+	// The first libc found wins, so static beats gnu when a name has both.
+	for _, libc := range []Libc{LibcMusl, LibcStatic, LibcGNU} {
+		for _, kw := range catalog.Libc[string(libc)] {
+			if !hasBoundedKeyword(canonical, kw) {
+				continue
 			}
+			if f.Libc == LibcAny {
+				f.Libc = libc
+			}
+			f.HasMusl = f.HasMusl || libc == LibcMusl
+			f.HasGNU = f.HasGNU || libc == LibcGNU
+			f.HasStatic = f.HasStatic || libc == LibcStatic
+			f.Evidence = appendUnique(f.Evidence, kw)
+			break
 		}
 	}
 

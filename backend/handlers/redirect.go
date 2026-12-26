@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/argval/yatko/artifactscan"
@@ -35,7 +36,13 @@ func (h *RedirectHandler) Handle(c *gin.Context) {
 
 // HandleVersioned handles /dl/:owner/:repo/:version — download a specific release tag.
 func (h *RedirectHandler) HandleVersioned(c *gin.Context) {
-	h.handle(c, c.Param("owner"), c.Param("repo"), c.Param("version"))
+	h.handle(c, c.Param("owner"), c.Param("repo"), versionParam(c))
+}
+
+// versionParam reads the *version catch-all, which starts with "/". Git tags may
+// contain slashes but never start or end with one, so an empty result means latest.
+func versionParam(c *gin.Context) string {
+	return strings.Trim(c.Param("version"), "/")
 }
 
 func (h *RedirectHandler) handle(c *gin.Context, owner, repo, version string) {
@@ -83,18 +90,18 @@ func (h *RedirectHandler) getRelease(c *gin.Context, owner, repo, version string
 	return &result, nil
 }
 
-// getRepoMeta also reports whether the repo itself was confirmed to exist
-// (the page uses it to disambiguate a "repo not found" 404 from a "no releases yet" 404).
-func (h *RedirectHandler) getRepoMeta(ctx context.Context, owner, repo string) (repoMeta, bool) {
+// getRepoMeta returns cached repo metadata. A nil error also confirms that the
+// repo exists.
+func (h *RedirectHandler) getRepoMeta(ctx context.Context, owner, repo string) (repoMeta, error) {
 	key := cache.DescriptionKey(owner, repo)
 	meta, err := cache.FetchCached(ctx, h.cache, key, func(ctx context.Context, etag string) (repoMeta, string, bool, error) {
 		return h.fetchRepoMeta(ctx, owner, repo, etag)
 	})
 	if err != nil {
 		log.Printf("repo fetch error for %s/%s: %v", owner, repo, err)
-		return repoMeta{}, false
+		return repoMeta{}, err
 	}
-	return meta, true
+	return meta, nil
 }
 
 func (h *RedirectHandler) fetchRepoMeta(ctx context.Context, owner, repo, etag string) (repoMeta, string, bool, error) {

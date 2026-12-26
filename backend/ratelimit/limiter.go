@@ -57,7 +57,10 @@ func New() *Limiter {
 		return &Limiter{local: make(map[string]localWindow)}
 	}
 	opt.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	opt.DialerRetries = 1 // fail fast on a dead host; command retries remain
+	// Same limits as cache.New: obey the caller's deadline, fail fast on a dead host.
+	opt.ContextTimeoutEnabled = true
+	opt.Dialer = (&tls.Dialer{Config: opt.TLSConfig}).DialContext
+	opt.DialerRetries = 1
 	return &Limiter{
 		client: redis.NewClient(opt),
 		local:  make(map[string]localWindow),

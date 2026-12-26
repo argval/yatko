@@ -170,13 +170,3 @@ export function isPowerShellOneLiner(command: string): boolean {
 export function isInstallScriptOneLiner(command: string): boolean {
   return isPosixScriptPipe(command) || isPowerShellOneLiner(command);
 }
-
-/**
- * True when Yatko must not promote the command: anything except one simple
- * command or an official install one-liner. Allowed one-liners still reject
- * substitution and chains.
- */
-export function isUnsafeInstallCommand(command: string): boolean {
-  if (isInstallScriptOneLiner(command)) return false;
-  return lexPipeline(command)?.length !== 1;
-}

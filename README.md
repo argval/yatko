@@ -12,6 +12,8 @@ Swap the domain — that's it. Same `owner/repo` path as GitHub, one click to th
 github.com/cli/cli  →  yatko.app/cli/cli
 ```
 
+Used by ~10,000 people a month.
+
 <p align="center">
   <a href="https://www.producthunt.com/products/yatko?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-yatko" target="_blank" rel="noopener noreferrer">
     <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1227238&theme=light&t=1787658051325" alt="Yatko – The download button GitHub forgot to add on Product Hunt" width="250" height="54" />
@@ -90,6 +92,16 @@ Drop this in your README to send visitors to your Yatko download page:
 ```html
 <a href="https://yatko.app/OWNER/REPO"><img alt="Get it on Yatko" src="https://yatko.app/badge.svg" height="54"></a>
 ```
+
+## Architecture
+
+Yatko is two services behind one origin, deployed on Vercel (`vercel.json` routes `/dl`, `/code`, and most of `/api/*` to the backend and everything else to the frontend):
+
+- **Frontend** (`frontend/`) — Next.js / React / TypeScript landing pages: repo search, platform detection and switcher, version selector, checksums, and Quick Install commands extracted from the project's README. The embed badge is a static SVG served at `/badge.svg`.
+- **Backend** (`backend/`) — a Go (Gin) service, run as a container, that talks to the GitHub API for releases, READMEs, and search. Responses are cached (Redis-backed), and public routes are per-IP rate-limited so one client can't drain the shared GitHub quota.
+- **Asset picker** (`backend/picker`) — classifies release assets and picks the single best one for the visitor's platform and architecture, honouring `?platform=`, `?arch=`, `?prefer=`, and `?libc=` overrides. The same decision backs both the `/dl` redirect and the landing-page download button, so they always resolve to the same binary. When a TypeSafe key is configured, Jev is the primary decider and the rule-based picker answers if it errors or is slow.
+
+Downloads are redirects to the GitHub-hosted release asset — Yatko resolves the right URL, it doesn't proxy or store binaries.
 
 ## License
 

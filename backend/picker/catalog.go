@@ -28,7 +28,6 @@ type catalogFile struct {
 	NonNative            []string                 `json:"nonNative"`
 	UnsupportedPlatforms []string                 `json:"unsupportedPlatforms"`
 	Source               []string                 `json:"source"`
-	AmbiguousArchives    []string                 `json:"ambiguousArchives"`
 	Formats              map[string]formatEntry   `json:"formats"`
 	PreferAliases        map[string]string        `json:"preferAliases"`
 	LinuxRPMExtensions   []string                 `json:"linuxRpmExtensions"`

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/argval/yatko/github"
 )
 
 func TestCatalogMatchesShared(t *testing.T) {
@@ -29,5 +31,14 @@ func TestResolvePreferUsesCatalog(t *testing.T) {
 	}
 	if got := ResolvePrefer(".DMG"); got != "dmg" {
 		t.Fatalf("ResolvePrefer(.DMG) = %q", got)
+	}
+}
+
+func TestBzip2SourceKeepsItsRole(t *testing.T) {
+	if f := FactsForAsset(github.Asset{Name: "tool-1.0-src.tar.bz2"}); f.Role != "source" || f.Extension != "tar.bz2" {
+		t.Fatalf("role=%q extension=%q, want source tar.bz2", f.Role, f.Extension)
+	}
+	if got := ResolvePrefer(".tbz2"); got != "tar.bz2" {
+		t.Fatalf("ResolvePrefer(.tbz2) = %q, want tar.bz2", got)
 	}
 }

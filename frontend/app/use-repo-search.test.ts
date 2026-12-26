@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { matchesQuery, normalizeSearchQuery, parseInput, type SearchItem } from "./use-repo-search";
+import {
+  goTarget,
+  initialSearch,
+  matchesQuery,
+  normalizeSearchQuery,
+  parseInput,
+  searchReducer,
+  type SearchEvent,
+  type SearchItem,
+} from "./use-repo-search";
 
 describe("parseInput", () => {
   test("extracts owner/repo from GitHub URLs", () => {
@@ -23,6 +32,12 @@ describe("parseInput", () => {
       owner: "facebook",
       repo: "react-native",
     });
+  });
+
+  test("rejects owners that GitHub cannot have", () => {
+    expect(parseInput("bad_owner/repo")).toBeNull();
+    expect(parseInput("https://github.com/a.b/repo")).toBeNull();
+    expect(parseInput("vercel/next.js.git")).toEqual({ owner: "vercel", repo: "next.js" });
   });
 
   test("returns null for keyword searches", () => {
@@ -93,5 +108,54 @@ describe("matchesQuery", () => {
     expect(matchesQuery(setup, "setup-uv")).toBe(true);
     expect(matchesQuery(uv, "astral-sh")).toBe(true);
     expect(matchesQuery(rn, "astral-sh")).toBe(false);
+  });
+});
+
+describe("searchReducer", () => {
+  const item = (owner: string, repo: string): SearchItem => ({ owner, repo, description: "", stars: 1, avatar_url: "" });
+  const zed = item("zed-industries", "zed");
+  const zod = item("colinhacks", "zod");
+  const run = (...events: SearchEvent[]) => events.reduce(searchReducer, initialSearch);
+
+  test("moves from loading to results, empty or error", () => {
+    const loading: SearchEvent = { type: "searching", query: "zed" };
+    expect(run(loading).result).toEqual({ status: "loading", items: [] });
+    expect(run(loading, { type: "found", items: [zed] }).result).toEqual({ status: "results", items: [zed] });
+    expect(run(loading, { type: "found", items: [] }).result).toEqual({ status: "empty" });
+    expect(run(loading, { type: "failed", message: "Too many" }).result).toEqual({ status: "error", items: [], message: "Too many" });
+    expect(run(loading, { type: "found", items: [zed] }, { type: "cleared" })).toEqual(initialSearch);
+  });
+
+  test("keeps only matching earlier results while the next query loads or fails", () => {
+    const typedOn: SearchEvent[] = [{ type: "found", items: [zed, zod] }, { type: "highlighted", index: 1 }, { type: "searching", query: "zed" }];
+    expect(run(...typedOn)).toMatchObject({ result: { status: "loading", items: [zed] }, activeIndex: -1 });
+    expect(run(...typedOn, { type: "failed", message: "x" }).result).toMatchObject({ status: "error", items: [zed] });
+  });
+
+  test("a late reply does not reopen a dismissed list, but typing does", () => {
+    const dismissed: SearchEvent[] = [{ type: "searching", query: "zed" }, { type: "dismissed" }];
+    expect(run(...dismissed, { type: "found", items: [zed] }).dismissed).toBe(true);
+    expect(run(...dismissed, { type: "failed", message: "x" }).dismissed).toBe(true);
+    expect(run(...dismissed, { type: "searching", query: "zed " }).dismissed).toBe(false);
+    expect(run(...dismissed, { type: "reopened" }).dismissed).toBe(false);
+  });
+
+  test("Go opens the highlight, then a typed slug, then the first result", () => {
+    const results = run({ type: "found", items: [zed, zod] });
+    expect(goTarget(results, "z")).toBe(zed);
+    expect(goTarget(results, "acme/tool")).toEqual({ owner: "acme", repo: "tool" });
+    expect(goTarget(searchReducer(results, { type: "highlighted", index: 1 }), "acme/tool")).toBe(zod);
+  });
+
+  test("Go never opens an earlier query automatically", () => {
+    const loading = run({ type: "found", items: [zed] }, { type: "searching", query: "ed" });
+    expect(goTarget(loading, "ed")).toBeNull();
+    expect(goTarget(searchReducer(loading, { type: "failed", message: "offline" }), "ed")).toBeNull();
+    expect(goTarget(searchReducer(loading, { type: "highlighted", index: 0 }), "ed")).toBe(zed);
+  });
+
+  test("Go without a target asks for input", () => {
+    expect(goTarget(initialSearch, "z")).toBeNull();
+    expect(run({ type: "reopened" }).result).toEqual({ status: "idle", hint: true });
   });
 });

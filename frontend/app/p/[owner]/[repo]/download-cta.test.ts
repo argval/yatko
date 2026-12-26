@@ -9,6 +9,8 @@ const apk: Asset = {
   download_count: 10,
 };
 
+const githubUrl = "https://github.com/termux/termux-app/releases/tag/v0.118.0";
+
 describe("downloadCta", () => {
   test("points at /dl before the pick returns, without promising a platform build", () => {
     expect(
@@ -20,6 +22,7 @@ describe("downloadCta", () => {
         hasAssets: true,
         owner: "termux",
         repo: "termux-app",
+        githubUrl,
       }),
     ).toEqual({
       href: "/dl/termux/termux-app/v0.118.0?platform=android&arch=arm64",
@@ -38,6 +41,7 @@ describe("downloadCta", () => {
         hasAssets: true,
         owner: "termux",
         repo: "termux-app",
+        githubUrl,
       }),
     ).toEqual({
       href: "/dl/termux/termux-app/v0.118.0?platform=android&arch=arm64&asset=termux.apk",
@@ -56,10 +60,31 @@ describe("downloadCta", () => {
         hasAssets: true,
         owner: "termux",
         repo: "termux-app",
+        githubUrl,
       }),
     ).toEqual({
       href: "#downloads",
       label: "See all downloads",
+      external: false,
+    });
+  });
+
+  test("keeps /dl active with a neutral label when the picker fails", () => {
+    expect(
+      downloadCta({
+        platform: "linux",
+        arch: "",
+        tagName: "pkg/v1",
+        primaryAsset: null,
+        pickFailed: true,
+        hasAssets: true,
+        owner: "termux",
+        repo: "termux-app",
+        githubUrl,
+      }),
+    ).toEqual({
+      href: "/dl/termux/termux-app/pkg/v1?platform=linux&arch=unknown",
+      label: "Download",
       external: false,
     });
   });
@@ -74,9 +99,10 @@ describe("downloadCta", () => {
         hasAssets: false,
         owner: "termux",
         repo: "termux-app",
+        githubUrl,
       }),
     ).toEqual({
-      href: "https://github.com/termux/termux-app/releases/latest",
+      href: githubUrl,
       label: "View Release on GitHub",
       external: true,
     });

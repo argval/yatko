@@ -288,6 +288,19 @@ func TestDecodePBZX(t *testing.T) {
 	if got, _ := os.ReadFile(out); string(got) != "070707first stored" {
 		t.Fatalf("decoded %q", got)
 	}
+	a, b := xzChunk([]byte("first")), xzChunk([]byte("second"))
+	if _, err := s.decodePBZX(write(stream(a[:len(a)-12]))); !errors.Is(err, ErrMalformedArtifact) {
+		t.Errorf("missing xz footer: %v", err)
+	}
+	out, err = s.decodePBZX(write(stream(append(a, b...))))
+	if got, _ := os.ReadFile(out); err != nil || string(got) != "firstsecond" {
+		t.Errorf("concatenated streams decoded %q: %v", got, err)
+	}
+	// A valid stream with an excessive dictionary must fail within the worker budget.
+	hostile := patchXZFilter(t, xzFixture(t, []byte("two blocks"), 5), 0x21, 36)
+	if _, err := s.decodePBZX(write(stream(hostile))); !errors.Is(err, ErrMalformedArtifact) {
+		t.Fatalf("oversized dictionary: %v", err)
+	}
 	bad := stream([]byte("x"))
 	binary.BigEndian.PutUint64(bad[20:], pbzxMaxChunk+1)
 	if _, err := s.decodePBZX(write(bad)); !errors.Is(err, ErrMalformedArtifact) {

@@ -9,8 +9,6 @@ import { gfm } from "micromark-extension-gfm";
 import type { Arch } from "./platform-utils";
 import { commandStart, isInstallScriptOneLiner, lexPipeline } from "./install-shell-syntax";
 
-export { isInstallScriptOneLiner, isUnsafeInstallCommand } from "./install-shell-syntax";
-
 export type InstallOS = "macos" | "windows" | "linux";
 /** `universal` = cross-platform package manager; `unknown` = the README doesn't say. */
 export type InstallPlatform = InstallOS | "universal" | "unknown";

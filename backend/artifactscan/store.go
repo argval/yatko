@@ -130,7 +130,6 @@ func (s *Store) LookupMany(ctx context.Context, assets []github.Asset) (map[stri
 // Enqueue saves a new asset once. Completed or exhausted jobs stay unchanged until identity changes.
 func (s *Store) Enqueue(ctx context.Context, asset github.Asset) (Record, error) {
 	asset.Artifact = nil
-	asset.ArchivePlatform = ""
 	key := s.key(asset)
 	r, err := s.mutate(ctx, key, func(existing *Record) (*Record, error) {
 		if existing != nil {

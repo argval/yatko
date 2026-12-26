@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.25.1-bookworm AS go-builder
+FROM golang:1.26.12-bookworm AS go-builder
 WORKDIR /source
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -35,7 +35,7 @@ RUN set -eu; \
     install -m 0755 /out/7zzs /out/7zz-static
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libgcc-s1 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libgcc-s1 xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data \
     && chown 65532:65532 /data

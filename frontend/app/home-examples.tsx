@@ -15,7 +15,8 @@ export function HomeExamples({ onNavigate }: { onNavigate: (owner: string, repo:
               key={slug}
               href={`/${owner}/${repo}`}
               prefetch={false}
-              onClick={() => onNavigate(owner, repo)}
+              // Not onClick: a Cmd/Ctrl-click opens a new tab and must not start loading here.
+              onNavigate={() => onNavigate(owner, repo)}
               className="px-3 py-1.5 rounded-lg text-sm bg-foreground/[0.04] hover:bg-foreground/[0.08] active:scale-[0.98] transition-[background-color,transform] duration-150 font-mono"
             >
               {slug}

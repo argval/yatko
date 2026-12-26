@@ -28,7 +28,7 @@ export function InstallCommands({ commands }: { commands: InstallCommand[] }) {
   if (!detected) {
     return (
       <CollapsibleCard title="CLI Installation">
-        <p className="text-xs text-foreground/45 mb-2">
+        <p className="text-xs text-muted mb-2">
           Extracted from this repo&apos;s README — review before running.
         </p>
         <div
@@ -61,13 +61,13 @@ export function InstallCommands({ commands }: { commands: InstallCommand[] }) {
 
   return (
     <CollapsibleCard title="CLI Installation">
-      <p className="text-xs text-foreground/45 mb-2">
+      <p className="text-xs text-muted mb-2">
         Extracted from this repo&apos;s README — review before running.
       </p>
       <PlatformFilterToggle checked={filterEnabled} onChange={setFilterEnabled} />
 
       {ordered.length === 0 && (
-        <p className="text-sm text-foreground/40 py-2">
+        <p className="text-sm text-muted py-2">
           {detected.platform
             ? `No install commands found for ${platformLabels[detected.platform]}. Try unchecking the filter.`
             : "Select an operating system above, or uncheck the filter to browse commands."}
@@ -98,11 +98,11 @@ export function InstallPrerequisites({ command, target }: { command: InstallComm
 function CopyBlock({ command, platform, platforms, arches }: { command: string; platform: InstallPlatform; platforms?: InstallPlatform[]; arches?: string[] }) {
   return (
     <div className="flex items-center gap-2 rounded-lg bg-foreground/5 px-4 py-3 font-mono text-sm group">
-      <span className="text-foreground/40 select-none shrink-0">$</span>
+      <span className="text-muted select-none shrink-0">$</span>
       <div className="flex-1 min-w-0 overflow-x-auto [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/20 hover:[&::-webkit-scrollbar-thumb]:bg-foreground/30">
         <code className="whitespace-pre">{command}</code>
       </div>
-      <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-foreground/10 text-foreground/60 font-sans">
+      <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-foreground/10 text-foreground/70 font-sans">
         {[(platforms ?? [platform]).map((value) => platformLabels[value]).join(" / "), arches?.join(" / ")].filter(Boolean).join(" · ")}
       </span>
       <CopyButton text={command} />

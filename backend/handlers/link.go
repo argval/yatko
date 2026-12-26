@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/argval/yatko/cache"
 	"github.com/argval/yatko/github"
 	"github.com/gin-gonic/gin"
 )
@@ -78,7 +79,7 @@ func (h *LinkHandler) Handle(c *gin.Context) {
 
 // HandleVersioned serves /api/link/:owner/:repo/:version.
 func (h *LinkHandler) HandleVersioned(c *gin.Context) {
-	h.handle(c, c.Param("owner"), c.Param("repo"), c.Param("version"))
+	h.handle(c, c.Param("owner"), c.Param("repo"), versionParam(c))
 }
 
 func (h *LinkHandler) handle(c *gin.Context, owner, repo, version string) {
@@ -95,7 +96,7 @@ func (h *LinkHandler) handle(c *gin.Context, owner, repo, version string) {
 		c.JSON(http.StatusNotFound, linkResponse(release, p))
 		return
 	}
-	h.redirect.rememberDownload(c, owner, repo, release, p)
+	h.redirect.rememberDownload(c, cache.LowerName(owner), cache.LowerName(repo), release, p) // same spelling as pick
 	logPickerShadow(owner, repo, p)
 	c.JSON(http.StatusOK, linkResponse(release, p))
 }

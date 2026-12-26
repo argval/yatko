@@ -8,8 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-
-	"github.com/ulikunitz/xz"
+	"os/exec"
 )
 
 // pbzxMaxChunk bounds one compressed chunk; Apple writes 16 MiB chunks.
@@ -77,15 +76,23 @@ func (s *deepSession) decodePBZX(filename string) (string, error) {
 			}
 			continue
 		}
-		xr, err := xz.NewReader(bytes.NewReader(chunk))
-		if err != nil {
-			return "", fmt.Errorf("%w: pbzx xz chunk: %v", ErrMalformedArtifact, err)
-		}
-		if _, err := io.Copy(w, xr); err != nil {
-			if errors.Is(err, errInspectLimit) {
-				return "", err
+		// The web probe reads only a prefix. Full scans must check the footer
+		// and read every stream without allocating an unbounded dictionary.
+		cmd := exec.CommandContext(s.ctx, "xz", "--format=xz", "--decompress", "--stdout", "--threads=1", "--memlimit-decompress=80MiB")
+		cmd.Stdin, cmd.Stdout = bytes.NewReader(chunk), w
+		cmd.Env = []string{"LC_ALL=C"}
+		if err := cmd.Run(); err != nil {
+			if s.ctx.Err() != nil {
+				return "", s.ctx.Err()
 			}
-			return "", fmt.Errorf("%w: pbzx xz chunk: %v", ErrMalformedArtifact, err)
+			if w.truncated {
+				return "", errInspectLimit
+			}
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				return "", fmt.Errorf("%w: pbzx xz chunk: %v", ErrMalformedArtifact, err)
+			}
+			return "", err
 		}
 	}
 	return out.Name(), nil

@@ -64,7 +64,7 @@ to public GitHub release downloads and access to the chosen Redis server.
 It does not need a GitHub token.
 
 The image contains a static Go executable, the static `7zzs` binary installed
-as `7zz`, and the `inno-inspect` Rust bridge. It builds the bridge from its
+as `7zz`, `xz` for Mac package payloads, and the `inno-inspect` Rust bridge. It builds the bridge from its
 locked source and installs its license notices. The Rust builder is pinned by
 digest. The official 7-Zip 26.04 Linux ARM64 and x64 downloads are checked
 against fixed SHA-256 values before installation. Other image architectures
@@ -73,7 +73,7 @@ are rejected. The existing `backend/Dockerfile` is separate.
 ## Queue and inspect assets
 
 Run commands from `backend/` when using Go directly. Set the same explicit
-store variable used by the web process. Native execution also needs `7zz` and
+store variable used by the web process. Native execution also needs `7zz`, `xz`, and
 the bridge. The bridge's build instructions are in
 [`tools/inno-inspect/README.md`](../tools/inno-inspect/README.md).
 

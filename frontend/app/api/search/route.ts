@@ -1,6 +1,6 @@
 import { checkBotId } from "botid/server";
 import { NextResponse } from "next/server";
-import { BACKEND_FETCH_TIMEOUT_MS, BACKEND_URL } from "@/lib/backend-env";
+import { BACKEND_FETCH_TIMEOUT_MS, BACKEND_URL, backendHeaders } from "@/lib/backend-env";
 
 /**
  * Homepage autocomplete. Runs on the frontend service so we can verify BotID
@@ -19,17 +19,21 @@ export async function GET(request: Request) {
 
   try {
     const res = await fetch(target, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", ...backendHeaders(request.headers) },
+      // The secret header must not follow a redirect to another host.
+      redirect: "error",
       signal: AbortSignal.timeout(BACKEND_FETCH_TIMEOUT_MS),
       // Search responses are user-specific / short-lived; don't poison the
       // Next data cache with one visitor's autocomplete.
       cache: "no-store",
     });
     const body = await res.text();
+    const retryAfter = res.headers.get("Retry-After");
     return new NextResponse(body, {
       status: res.status,
       headers: {
         "Content-Type": res.headers.get("Content-Type") ?? "application/json",
+        ...(retryAfter && { "Retry-After": retryAfter }),
       },
     });
   } catch {

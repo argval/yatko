@@ -25,7 +25,7 @@ import (
 //
 // promptVersion is hashed into Primary's cache key; bump it whenever the
 // questions, state shape or decision policy below change.
-const promptVersion = "hybrid-v6"
+const promptVersion = "hybrid-v7"
 
 const (
 	// NoCompatibleOption names "no file fits" in logs and tests; code decides
@@ -215,6 +215,7 @@ func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Pla
 	if _, ok := osNames[platform]; !ok {
 		return prepared{immediate: &picker.AssetDecision{Status: "unknown", Confidence: picker.ConfidenceLow, Reasons: []string{"jev: operating system unknown"}}}, nil
 	}
+	assets = picker.WithSiblingCPUs(assets)
 	var candidates []github.Asset
 	unverified := false
 	for _, a := range assets {
@@ -354,6 +355,14 @@ func judge(attrs FileAttrs, a github.Asset, platform picker.Platform, arch picke
 			}
 		}
 		observed = true
+	}
+	// One proven Mac CPU also replaces Jev's guess, or an Intel DMG could pass as universal.
+	if targets := picker.FactsForAsset(a).Targets; len(targets) == 1 && targets[0].Platform == string(picker.MacOS) {
+		for key, cpu := range cpuArch {
+			if string(cpu) == targets[0].Arch {
+				attrs.CPU = map[string]float64{key: 1}
+			}
+		}
 	}
 	switch {
 	case observedArtifact(a.Artifact):

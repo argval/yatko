@@ -804,6 +804,78 @@
         "app-win-arm64.exe"
       ],
       "expected": null
+    },
+    {
+      "name": "unlabelled-dmg-beside-arm64-is-intel",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "Beekeeper-Studio-6.3.7.dmg",
+        "Beekeeper-Studio-6.3.7-arm64.dmg"
+      ],
+      "expected": "Beekeeper-Studio-6.3.7-arm64.dmg"
+    },
+    {
+      "name": "unlabelled-dmg-beside-arm64-serves-intel",
+      "platform": "macos",
+      "arch": "amd64",
+      "assets": [
+        "Beekeeper-Studio-6.3.7.dmg",
+        "Beekeeper-Studio-6.3.7-arm64.dmg"
+      ],
+      "expected": "Beekeeper-Studio-6.3.7.dmg"
+    },
+    {
+      "name": "unlabelled-mac-dmg-beside-mac-arm64-is-intel",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "siyuan-3.9.1-mac.dmg",
+        "siyuan-3.9.1-mac-arm64.dmg"
+      ],
+      "expected": "siyuan-3.9.1-mac-arm64.dmg"
+    },
+    {
+      "name": "unlabelled-dmg-beside-both-cpus-stays-universal",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "Gopeed-v1.9.3-macos.dmg",
+        "Gopeed-v1.9.3-macos-amd64.dmg",
+        "Gopeed-v1.9.3-macos-arm64.dmg"
+      ],
+      "expected": "Gopeed-v1.9.3-macos.dmg"
+    },
+    {
+      "name": "unlabelled-dmg-of-another-product-stays-universal",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "App-1.0.dmg",
+        "Helper-1.0-arm64.dmg"
+      ],
+      "expected": "App-1.0.dmg"
+    },
+    {
+      "name": "dmg-named-64-beside-arm64-is-intel",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "v2rayN-macos-64.dmg",
+        "v2rayN-macos-arm64.dmg"
+      ],
+      "expected": "v2rayN-macos-arm64.dmg"
+    },
+    {
+      "name": "named-universal-dmg-beats-unlabelled",
+      "platform": "macos",
+      "arch": "arm64",
+      "assets": [
+        "Motrix-1.8.19.dmg",
+        "Motrix-1.8.19-arm64.dmg",
+        "Motrix-1.8.19-universal.dmg"
+      ],
+      "expected": "Motrix-1.8.19-universal.dmg"
     }
   ]
 }

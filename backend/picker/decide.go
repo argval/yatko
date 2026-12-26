@@ -66,6 +66,7 @@ func DecideAsset(assets []github.Asset, platform Platform, arch Arch, opts PickO
 		}
 	}
 
+	assets = WithSiblingCPUs(assets)
 	exts, ok := platformExts(platform)
 	if !ok {
 		return AssetDecision{

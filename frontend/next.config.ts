@@ -6,7 +6,7 @@ const backendURL = process.env.BACKEND_URL || "http://localhost:8080";
 const nextConfig: NextConfig = {
   reactCompiler: true,
   // TypeScript 7 ships without the classic JS API, so the build must typecheck
-  // with the project-local `tsc`. This is the default in Next 16.5; keep it on.
+  // with the project-local `tsc`. This is the Next default; keep it on.
   experimental: {
     useTypeScriptCli: true,
   },

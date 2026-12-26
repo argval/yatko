@@ -7,10 +7,11 @@ import { PrereleaseToggle } from "./prerelease-toggle";
 import { BelowFoldSections } from "./below-fold";
 import { CollapsibleCard } from "./collapsible-card";
 import { RepoDescription } from "./repo-description";
-import { DeferredRepoMarkdown } from "./deferred-markdown";
+import { RepoMarkdown } from "./markdown";
 import { extractInstallCommands } from "./extract-install-commands";
 import { BackToYatko } from "@/components/back-to-yatko";
 import type { Asset } from "./platform-utils";
+import { encodeTag } from "./tag-path";
 
 export type ReleasePick = {
   filename: string;
@@ -130,6 +131,7 @@ export function ReleasePageBody({
               assets={release.assets}
               picks={release.picks}
               tagName={release.tag_name}
+              githubUrl={release.html_url || `https://github.com/${owner}/${repo}/releases/tag/${encodeTag(release.tag_name)}`}
               publishedDate={publishedDate}
               checksumsPromise={checksumsPromise}
             />
@@ -166,12 +168,12 @@ export function ReleasePageBody({
             />
           </Suspense>
 
-          {/* Release notes — markdown parses client-side to spare Fluid CPU on ISR */}
+          {/* Release notes */}
           {release.body && (
             <CollapsibleCard title="Release Notes" defaultOpen={false} mountChildren="when-opened">
-              <DeferredRepoMarkdown owner={owner} repo={repo} refName={release.tag_name}>
+              <RepoMarkdown owner={owner} repo={repo} refName={release.tag_name}>
                 {release.body}
-              </DeferredRepoMarkdown>
+              </RepoMarkdown>
             </CollapsibleCard>
           )}
 
@@ -240,6 +242,16 @@ async function ReleaseVersionControls({
   );
 }
 
+/** Broken or extremely nested READMEs can crash the parser. The page then has no install commands. */
+function installCommandsFrom(readme: string, owner: string, repo: string) {
+  try {
+    return extractInstallCommands(readme, { owner, repo });
+  } catch (error) {
+    console.warn(`install commands of ${owner}/${repo} failed to parse:`, error);
+    return [];
+  }
+}
+
 async function ReadmeSections({
   owner,
   repo,
@@ -251,16 +263,16 @@ async function ReadmeSections({
 }) {
   const readme = await readmePromise;
   if (!readme) return null;
-  const installCommands = extractInstallCommands(readme, { owner, repo });
+  const installCommands = installCommandsFrom(readme, owner, repo);
   return (
     <>
       {installCommands.length > 0 && (
         <InstallCommands commands={installCommands} />
       )}
       <CollapsibleCard title="About" mountChildren="when-opened">
-        <DeferredRepoMarkdown owner={owner} repo={repo}>
+        <RepoMarkdown owner={owner} repo={repo}>
           {readme}
-        </DeferredRepoMarkdown>
+        </RepoMarkdown>
       </CollapsibleCard>
     </>
   );

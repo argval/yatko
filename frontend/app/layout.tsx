@@ -13,6 +13,7 @@ import {
   SITE_TITLE,
   SITE_URL,
 } from "@/lib/site";
+import { themeScript } from "@/lib/theme-script";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -68,9 +69,6 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
   },
 };
-
-// Inline script to apply theme before paint to prevent flash
-const themeScript = `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark')}catch(e){}})()`;
 
 export default function RootLayout({
   children,

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   findChecksumAssets,
-  isChecksumAssetName,
   parseChecksumText,
 } from "./parse-checksums";
 import type { Asset } from "./platform-utils";
@@ -12,20 +11,13 @@ function asset(name: string): Asset {
   return { name, browser_download_url: `https://example.com/${name}`, size: 1, download_count: 0 };
 }
 
-describe("isChecksumAssetName", () => {
-  test("matches common manifests", () => {
-    expect(isChecksumAssetName("SHA256SUMS")).toBe(true);
-    expect(isChecksumAssetName("checksums.txt")).toBe(true);
-    expect(isChecksumAssetName("tool.sha256")).toBe(true);
-    expect(isChecksumAssetName("tool.SHA256")).toBe(true);
-    expect(isChecksumAssetName("SHA512SUMS")).toBe(false);
-    expect(isChecksumAssetName("checksums-sha-512.txt")).toBe(false);
-    expect(isChecksumAssetName("tool.md5")).toBe(false);
-    expect(isChecksumAssetName("tool.tar.gz")).toBe(false);
-  });
-});
-
 describe("findChecksumAssets", () => {
+  test("keeps only files that can hold SHA256 values", () => {
+    const wanted = ["SHA256SUMS", "tool.sha256", "tool.SHA256", "checksums.txt"];
+    const others = ["SHA512SUMS", "checksums-sha-512.txt", "tool.md5", "tool.tar.gz"];
+    expect(findChecksumAssets([...wanted, ...others].map(asset)).map((a) => a.name)).toEqual(wanted);
+  });
+
   test("prefers SHA256 manifests, then sidecars, then generic manifests", () => {
     const assets = [
       asset("checksums.txt"),

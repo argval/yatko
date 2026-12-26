@@ -10,7 +10,7 @@
   --background: #fafafa;
   --foreground: #18181b;
   --surface: #ffffff;
-  --muted: #71717a;
+  --muted: #696971;
   --border: rgb(24 24 27 / 0.1);
 }
 
@@ -45,6 +45,11 @@ html {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .animate-pulse,
+  .animate-spin {
+    animation: none;
   }
 }
 

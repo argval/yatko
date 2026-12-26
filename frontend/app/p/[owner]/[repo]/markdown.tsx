@@ -1,11 +1,15 @@
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import type { Components } from "react-markdown";
+import type { Element } from "hast";
+import type { ReactNode } from "react";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import type { Schema } from "hast-util-sanitize";
 import type { PluggableList } from "unified";
+import { clipMarkdown } from "./clip-markdown";
 import { MarkdownCodeBlock } from "./markdown-code-block";
+import { encodeTag } from "./tag-path";
 
 /** GitHub-flavored HTML that shows up in READMEs and release notes. */
 const sanitizeSchema: Schema = {
@@ -48,9 +52,20 @@ function isExternalHref(href: string | undefined): boolean {
   return href.startsWith("http://") || href.startsWith("https://") || href.startsWith("//");
 }
 
-function languageFromClassName(className: string | undefined): string | undefined {
-  const match = /(?:^|\s)language-([\w-]+)/.exec(className ?? "");
-  return match?.[1];
+/** Language and text of a code fence, or null when a raw <pre> holds other markup. */
+export function codeBlockContent(pre: Element): { code: string; language?: string } | null {
+  const [only] = pre.children;
+  const block = pre.children.length === 1 && only?.type === "element" && only.tagName === "code" ? only : pre;
+  let code = "";
+  for (const child of block.children) {
+    if (child.type !== "text") return null;
+    code += child.value;
+  }
+  const classes = block.properties.className;
+  const language = Array.isArray(classes)
+    ? classes.map((name) => /^language-([\w-]+)/.exec(String(name))?.[1]).find(Boolean)
+    : undefined;
+  return { code: code.replace(/\n$/, ""), language };
 }
 
 /** Hosts GitHub itself uses for README/release images (and our relative-URL rewrite). */
@@ -79,90 +94,122 @@ export function isAllowedMarkdownImageSrc(src: string): boolean {
   return host === "githubusercontent.com" || host.endsWith(".githubusercontent.com");
 }
 
-const markdownComponents: Components = {
-  a({ href, children, target: _target, rel: _rel, ...props }) {
-    const external = isExternalHref(href);
-    // Drop any target/rel from props, then set ours last so raw HTML cannot strip noopener.
-    return (
-      <a
-        href={href}
-        {...props}
-        {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      >
-        {children}
-      </a>
-    );
-  },
-  img({ src, alt, ...props }) {
-    // react-markdown types src as string | Blob; only string URLs are allowlisted.
-    if (typeof src !== "string" || !isAllowedMarkdownImageSrc(src)) return null;
-    // Plain <img>: next/image needs a static host allowlist; GitHub hosts vary by path.
-    return <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" {...props} />;
-  },
-  // Unwrap <pre> so MarkdownCodeBlock owns the chrome (language label + copy).
-  pre({ children }) {
-    return <>{children}</>;
-  },
-  code({ className, children, ...props }) {
-    const text = String(children).replace(/\n$/, "");
-    const language = languageFromClassName(className);
-    const isBlock = Boolean(language) || text.includes("\n");
-    if (isBlock) {
-      return <MarkdownCodeBlock code={text} language={language} />;
+/**
+ * Rewrite every srcset candidate like a normal image URL and drop those that
+ * are malformed or on a foreign host. Returns undefined when none is left.
+ */
+export function resolveSrcSet(srcSet: string, resolve: (url: string) => string): string | undefined {
+  const candidates: string[] = [];
+  for (const [, url, descriptor = ""] of srcSet.matchAll(/[\s,]*(\S*[^\s,])(?:\s+([^,]+))?/g)) {
+    const src = resolve(url!);
+    const size = descriptor.trim();
+    if (isAllowedMarkdownImageSrc(src) && /^(?:\d+(?:\.\d+)?[wx])?$/.test(size)) {
+      candidates.push(size ? `${src} ${size}` : src);
     }
-    return (
-      <code className={className} {...props}>
-        {children}
-      </code>
-    );
-  },
-};
+  }
+  return candidates.join(", ") || undefined;
+}
+
+type RepoRef = { owner: string; repo: string; refName?: string };
+
+/** Element overrides. `node` is dropped so the syntax tree never reaches the browser. */
+function markdownComponents(repoRef: RepoRef): Components {
+  return {
+    a({ href, children, target: _target, rel: _rel, node: _node, ...props }) {
+      const external = isExternalHref(href);
+      // Drop any target/rel from props, then set ours last so raw HTML cannot strip noopener.
+      return (
+        <a
+          href={href}
+          {...props}
+          {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+        >
+          {children}
+        </a>
+      );
+    },
+    img({ src, alt, node: _node, ...props }) {
+      // react-markdown types src as string | Blob; only string URLs are allowlisted.
+      if (typeof src !== "string" || !isAllowedMarkdownImageSrc(src)) return null;
+      // Plain <img>: next/image needs a static host allowlist; GitHub hosts vary by path.
+      return <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" {...props} />;
+    },
+    // react-markdown rewrites src but not srcset.
+    source({ srcSet, node: _node, ...props }) {
+      const safe = srcSet && resolveSrcSet(srcSet, (url) => resolveRepoContentUrl(url, repoRef, "image"));
+      return safe ? <source srcSet={safe} {...props} /> : null;
+    },
+    // MarkdownCodeBlock brings its own <pre>, language label and copy button.
+    pre({ children, node }) {
+      const block = node && codeBlockContent(node);
+      return block ? <MarkdownCodeBlock {...block} /> : <pre>{children}</pre>;
+    },
+  };
+}
 
 /**
- * Resolve repo-relative markdown URLs against raw.githubusercontent.com.
+ * Resolve repo-relative markdown URLs: images load from raw.githubusercontent.com,
+ * links open the file on github.com. A leading "/" means the repo root.
  * Anchors and non-path schemes are left alone (sanitize still vets protocols).
  */
 export function resolveRepoContentUrl(
   url: string,
-  owner: string,
-  repo: string,
-  ref = "HEAD",
+  { owner, repo, refName = "HEAD" }: RepoRef,
+  kind: "image" | "link",
 ): string {
   const safe = defaultUrlTransform(url);
-  if (!safe) return safe;
-  if (safe.startsWith("http://") || safe.startsWith("https://")) return safe;
+  if (!safe || /^https?:\/\//.test(safe) || safe.startsWith("//")) return safe;
   if (safe.startsWith("#") || safe.includes(":")) return safe;
+  const base = kind === "image"
+    ? `https://raw.githubusercontent.com/${owner}/${repo}/${encodeTag(refName)}/`
+    : `https://github.com/${owner}/${repo}/blob/${encodeTag(refName)}/`;
   try {
-    return new URL(safe, `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/`).toString();
+    return new URL(safe.replace(/^\//, ""), base).toString();
   } catch {
     return safe;
   }
 }
 
-export function RepoMarkdown({
-  children,
-  owner,
-  repo,
-  refName = "HEAD",
-  className,
-}: {
-  children: string;
-  owner: string;
-  repo: string;
-  /** Git ref used to resolve relative image/link paths (tag, branch, or HEAD). */
-  refName?: string;
-  className?: string;
-}) {
+/** Shown when the markdown cannot be rendered: the escaped source and a link to GitHub. */
+function MarkdownSource({ source, githubUrl }: { source: string; githubUrl: string }) {
   return (
-    <div className={className ? `${proseBase} ${className}` : proseBase}>
-      <Markdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
-        urlTransform={(url) => resolveRepoContentUrl(url, owner, repo, refName)}
-        components={markdownComponents}
-      >
-        {children}
-      </Markdown>
+    <div className="space-y-3">
+      <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-500 hover:underline">
+        View on GitHub
+      </a>
+      <pre className="text-xs whitespace-pre-wrap break-words">{source}</pre>
     </div>
   );
+}
+
+/**
+ * Renders on the server, so the markdown libraries stay out of the client
+ * bundle. Some broken HTML makes the parser throw, and an error boundary cannot
+ * catch that here, so the parse runs inside try/catch.
+ */
+export function RepoMarkdown({
+  children,
+  ...repoRef
+}: RepoRef & {
+  /** Markdown source. Relative URLs resolve at refName (tag, branch, or HEAD). */
+  children: string;
+}) {
+  const source = clipMarkdown(children);
+  let content: ReactNode;
+  try {
+    // Called as a function: rendered as an element it would throw outside this try.
+    content = Markdown({
+      remarkPlugins,
+      rehypePlugins,
+      urlTransform: (url, key) => resolveRepoContentUrl(url, repoRef, key === "src" ? "image" : "link"),
+      components: markdownComponents(repoRef),
+      children: source,
+    });
+  } catch (error) {
+    const { owner, repo, refName } = repoRef;
+    console.warn(`markdown of ${owner}/${repo} failed to render:`, error);
+    const githubUrl = `https://github.com/${owner}/${repo}${refName ? `/releases/tag/${encodeTag(refName)}` : "#readme"}`;
+    content = <MarkdownSource source={source} githubUrl={githubUrl} />;
+  }
+  return <div className={proseBase}>{content}</div>;
 }

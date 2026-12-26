@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   assetFromLinkPick,
+  downloadDecisionMessage,
   downloadLinkPath,
   downloadRedirectPath,
   fetchLinkPick,
@@ -89,12 +90,13 @@ describe("pickFromReleaseTable", () => {
     expect(pickFromReleaseTable(picks, "macos", "")).toEqual(picks.macos);
   });
 
-  test("does not fall back across arches", () => {
-    expect(pickFromReleaseTable(picks, "macos", "amd64")).toBeNull();
+  test("asks the picker for targets the table does not cover, without crossing arches", () => {
+    expect(pickFromReleaseTable(picks, "macos", "amd64")).toBeUndefined();
+    expect(pickFromReleaseTable(picks, "android", "386")).toBeUndefined();
   });
 
-  test("abstains when the table has no match for this visitor", () => {
-    expect(pickFromReleaseTable(picks, "linux", "amd64")).toBeNull();
+  test("abstains when the table says that nothing fits", () => {
+    expect(pickFromReleaseTable({ "linux/amd64": null }, "linux", "amd64")).toBeNull();
   });
 
   test("signals missing table so the caller can soft-fetch", () => {
@@ -172,6 +174,22 @@ describe("fetchLinkPick", () => {
     } finally {
       globalThis.fetch = orig;
     }
+  });
+
+  test("tells a failed lookup apart from an abstention", async () => {
+    const orig = globalThis.fetch;
+    try {
+      for (const status of [429, 500, 502]) {
+        globalThis.fetch = (async () => Response.json({ error: "x" }, { status })) as unknown as typeof fetch;
+        expect(await fetchLinkPick("/api/link/x/y/v1")).toEqual({ status: "error" });
+      }
+      globalThis.fetch = (async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch;
+      expect(await fetchLinkPick("/api/link/x/y/v1")).toEqual({ status: "error" });
+    } finally {
+      globalThis.fetch = orig;
+    }
+    expect(assetFromLinkPick(assets, { status: "error" })).toBeNull();
+    expect(downloadDecisionMessage({ status: "error" }, "Linux")).not.toContain("No compatible");
   });
 
   test("parses a 200 payload", async () => {

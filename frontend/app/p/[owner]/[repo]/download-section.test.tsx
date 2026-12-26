@@ -53,7 +53,7 @@ const asset = (name: string) => ({ name, size: 1, download_count: 0, browser_dow
 async function renderSection(picks?: Record<string, LinkPick>) {
   await act(async () => {
     root.render(createElement(DownloadSection, {
-      owner: "acme", repo: "tool", tagName: "v1", publishedDate: "Oct 16, 2026",
+      owner: "acme", repo: "tool", tagName: "v1", githubUrl: "https://github.com/acme/tool/releases/tag/v1", publishedDate: "Oct 16, 2026",
       assets: [asset("tool-mac-x64.dmg"), asset("tool-mac-arm64.dmg"), asset("tool-win-x64.exe")],
       picks, checksumsPromise: Promise.resolve({}),
     }));
@@ -123,6 +123,19 @@ test("a visitor-specific recommendation and its click carry identical context", 
     expect(click.searchParams.get("asset")).toBe("tool-win-x64.exe");
     click.searchParams.delete("asset");
     expect(click.search).toBe(lookup.search);
+  } finally {
+    mock.mockRestore();
+  }
+});
+
+test("a network failure keeps the download link and does not claim that nothing fits", async () => {
+  activeUA = WIN_UA;
+  const mock = spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  try {
+    await renderSection();
+    const link = container.querySelector("a[href^='/dl/acme/tool/v1?']");
+    expect(link?.textContent).toBe("Download");
+    expect(container.textContent).not.toContain("No compatible download");
   } finally {
     mock.mockRestore();
   }

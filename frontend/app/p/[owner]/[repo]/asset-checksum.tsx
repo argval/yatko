@@ -22,20 +22,19 @@ export function AssetChecksum({
 
   return (
     <div className="flex flex-col items-center gap-1 max-w-xs sm:max-w-sm">
-      <div className="flex items-center gap-2 text-xs text-foreground/40 font-mono w-full justify-center">
+      <div className="flex items-center gap-2 text-xs text-muted font-mono w-full justify-center">
         <span className="truncate" title={hash}>
           SHA256: {hash.slice(0, 16)}…
         </span>
         <CopyButton
           text={hash}
           label="Copy full checksum"
-          className="shrink-0 inline-flex size-6 items-center justify-center text-foreground/40 hover:text-foreground/70 transition-colors"
         />
       </div>
       <button
         type="button"
         onClick={() => copyVerify(verifyCmd)}
-        className="text-xs text-foreground/40 hover:text-foreground/70 transition-colors"
+        className="relative text-xs text-muted hover:text-foreground transition-colors after:absolute after:-inset-x-2 after:top-0 after:-bottom-3"
         aria-label={verifyCopied ? "Copied verify command" : "Copy verify command"}
       >
         {verifyCopied ? "Copied verify command" : "Copy verify command"}

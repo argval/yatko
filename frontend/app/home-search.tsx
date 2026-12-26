@@ -31,11 +31,11 @@ export function HomeSearchForm({
     hintSlug,
     showList,
   } = useRepoSearch(onNavigate);
-  const loading = result.status === "loading";
+  const loading = result.status === "loading" || result.status === "refining";
   const statusText =
     result.status === "error" ? result.message
     : result.status === "empty" ? "No repositories found"
-    : loading && items.length === 0 ? "Searching…"
+    : result.status === "loading" && items.length === 0 ? "Searching…"
     : null;
 
   return (

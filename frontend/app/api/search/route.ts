@@ -31,6 +31,9 @@ export async function GET(request: Request) {
       status: res.status,
       headers: {
         "Content-Type": res.headers.get("Content-Type") ?? "application/json",
+        // Let the visitor's browser serve repeat queries and backspaces in 0ms
+        // without bypassing BotID for other visitors.
+        "Cache-Control": res.ok ? "private, max-age=300" : "no-store",
         ...(retryAfter && { "Retry-After": retryAfter }),
       },
     });

@@ -128,3 +128,35 @@ func TestSecretIsRemovedAfterTheCheck(t *testing.T) {
 		t.Fatalf("wrong secret stayed in the request: %q", leaked)
 	}
 }
+
+func TestRateLimitAll_CombinesGlobalAndSearchBudgets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, k := range []string{"REDIS_URL", "KV_URL", "UPSTASH_REDIS_URL"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("INTERNAL_API_SECRET", testSecret)
+	l := ratelimit.New()
+	r := gin.New()
+	r.TrustedPlatform = "X-Forwarded-For"
+	var leaked string
+	r.GET("/search", RateLimitAll(l,
+		Rule{Limit: 3, Window: time.Minute},
+		Rule{KeyPrefix: "search:", Limit: 2, Window: time.Minute},
+	), func(c *gin.Context) {
+		leaked = c.GetHeader("X-Yatko-Internal-Secret")
+		c.Status(http.StatusOK)
+	})
+
+	for i := range 2 {
+		w := send(r, "/search", "10.0.0.1", testSecret, "203.0.113.9")
+		if w.Code != http.StatusOK || leaked != "" {
+			t.Fatalf("call %d = %d, leaked=%q", i+1, w.Code, leaked)
+		}
+	}
+	if w := send(r, "/search", "10.0.0.1", testSecret, "203.0.113.9"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("3rd search for same visitor = %d, want 429", w.Code)
+	}
+	if w := send(r, "/search", "10.0.0.1", testSecret, "203.0.113.10"); w.Code != http.StatusOK {
+		t.Fatalf("different visitor = %d, want 200", w.Code)
+	}
+}

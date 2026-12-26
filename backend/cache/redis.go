@@ -48,6 +48,7 @@ type Cache struct {
 	hardTTL   time.Duration
 	sf        singleflight.Group
 	l1        *l1Cache
+	searchL1  *l1Cache
 	downUntil atomic.Int64 // unix nanos; Redis is skipped until then
 	failureMemory
 }
@@ -65,13 +66,13 @@ func New() *Cache {
 	redisURL := firstEnv("REDIS_URL", "KV_URL", "UPSTASH_REDIS_URL")
 	if redisURL == "" {
 		// L1 still works without Redis so local /dl repeats stay warm.
-		return &Cache{softTTL: softTTL, hardTTL: HardTTL, l1: newL1(l1MaxEntries)}
+		return &Cache{softTTL: softTTL, hardTTL: HardTTL, l1: newL1(l1MaxEntries), searchL1: newL1(searchL1MaxEntries)}
 	}
 
 	opt, err := redis.ParseURL(redisURL)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: invalid Redis URL, caching disabled: %v\n", err)
-		return &Cache{softTTL: softTTL, hardTTL: HardTTL, l1: newL1(l1MaxEntries)}
+		return &Cache{softTTL: softTTL, hardTTL: HardTTL, l1: newL1(l1MaxEntries), searchL1: newL1(searchL1MaxEntries)}
 	}
 	opt.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	// Bound socket I/O, TLS handshakes and retries by the caller's deadline.
@@ -82,10 +83,11 @@ func New() *Cache {
 	opt.DialerRetries = 1
 
 	return &Cache{
-		client:  redis.NewClient(opt),
-		softTTL: softTTL,
-		hardTTL: HardTTL,
-		l1:      newL1(l1MaxEntries),
+		client:   redis.NewClient(opt),
+		softTTL:  softTTL,
+		hardTTL:  HardTTL,
+		l1:       newL1(l1MaxEntries),
+		searchL1: newL1(searchL1MaxEntries),
 	}
 }
 
@@ -320,13 +322,22 @@ func loadAndStore[T any](
 	return next.Value, nil
 }
 
+// l1For returns the in-process LRU for key, isolating small search entries
+// from large release/README payloads.
+func (c *Cache) l1For(key string) *l1Cache {
+	if strings.HasPrefix(key, "search:") && c.searchL1 != nil {
+		return c.searchL1
+	}
+	return c.l1
+}
+
 // Invalidate deletes the cached entry for key and any remembered failure. The
 // next FetchCached call for key is a full cache miss (no ETag to revalidate
 // against) and re-fetches from origin.
 func (c *Cache) Invalidate(ctx context.Context, key string) error {
 	c.noteFetch(key, nil)
-	if c.l1 != nil {
-		c.l1.delete(key)
+	if l1 := c.l1For(key); l1 != nil {
+		l1.delete(key)
 	}
 	if !c.redisUp() {
 		return nil
@@ -339,14 +350,15 @@ func (c *Cache) Invalidate(ctx context.Context, key string) error {
 // getEntry reads L1, then Redis. L1 has no expiry of its own, so entries past
 // the hard TTL are dropped here.
 func getEntry[T any](ctx context.Context, c *Cache, key string) (*entry[T], error) {
-	if c.l1 != nil {
-		if data, ok := c.l1.get(key); ok {
+	l1 := c.l1For(key)
+	if l1 != nil {
+		if data, ok := l1.get(key); ok {
 			var e entry[T]
 			if err := json.Unmarshal(data, &e); err == nil && time.Since(e.CachedAt) < c.hardTTL {
 				return &e, nil
 			}
 			// Corrupt or expired L1 entry — drop it and fall through to Redis.
-			c.l1.delete(key)
+			l1.delete(key)
 		}
 	}
 
@@ -367,8 +379,8 @@ func getEntry[T any](ctx context.Context, c *Cache, key string) (*entry[T], erro
 	if err := json.Unmarshal(data, &e); err != nil {
 		return nil, err
 	}
-	if c.l1 != nil {
-		c.l1.set(key, data)
+	if l1 != nil {
+		l1.set(key, data)
 	}
 	return &e, nil
 }
@@ -378,8 +390,8 @@ func setEntry[T any](ctx context.Context, c *Cache, key string, e entry[T]) erro
 	if err != nil {
 		return err
 	}
-	if c.l1 != nil {
-		c.l1.set(key, data)
+	if l1 := c.l1For(key); l1 != nil {
+		l1.set(key, data)
 	}
 	if !c.redisUp() {
 		return nil

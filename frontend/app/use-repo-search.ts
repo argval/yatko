@@ -11,6 +11,12 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { REPO_NAME_RE, REPO_OWNER_RE } from "@/lib/repo-name";
+import {
+  getLoadedSearchIndex,
+  mergeSearchItems,
+  preloadSearchIndex,
+  querySearchIndex,
+} from "@/lib/search-index";
 
 export type SearchItem = {
   owner: string;
@@ -20,22 +26,28 @@ export type SearchItem = {
   avatar_url: string;
 };
 
-// Keep debounce short — GitHub Search latency dominates; we optimistic-filter
-// cached prefix results while the network request is in flight.
+// Fast fallback debounce when the local catalog has no matches; longer pause
+// when instant local matches are already shown so rapid typing avoids wasting
+// GitHub Search quota on intermediate prefixes.
 const SEARCH_DEBOUNCE_MS = 100;
+const REFINE_DEBOUNCE_MS = 280;
 const SEARCH_MIN_LEN = 2;
 const CLIENT_CACHE_MAX = 40;
+/** Delay idle background loading of /search-index.json so initial paint stays free. */
+const IDLE_INDEX_LOAD_MS = 1200;
 /** A release page costs several backend calls, so wait until typing stops. */
 const TYPED_PREFETCH_DELAY_MS = 400;
 
 /**
- * What the search shows. `items` in loading and error are earlier results that
- * still match the query. Transitions:
- *   idle → loading → results | empty | error, and any state → loading | idle.
+ * What the search shows. `loading` holds filtered leftovers from an earlier
+ * query; `refining` holds fresh instant matches from the local catalog while
+ * live GitHub search augments them in the background. Transitions:
+ *   idle → loading | refining → results | empty | error, and any state → loading | refining | idle.
  */
 export type SearchResult =
   | { status: "idle"; hint: boolean }
   | { status: "loading"; items: SearchItem[] }
+  | { status: "refining"; items: SearchItem[] }
   | { status: "results"; items: SearchItem[] }
   | { status: "empty" }
   | { status: "error"; items: SearchItem[]; message: string };
@@ -49,7 +61,7 @@ export type SearchState = {
 
 export type SearchEvent =
   | { type: "cleared" }
-  | { type: "searching"; query: string }
+  | { type: "searching"; query: string; instant?: SearchItem[]; cached?: SearchItem[] }
   | { type: "found"; items: SearchItem[] }
   | { type: "failed"; message: string }
   | { type: "dismissed" }
@@ -68,8 +80,18 @@ export function searchReducer(state: SearchState, event: SearchEvent): SearchSta
     case "cleared":
       return initialSearch;
     case "searching":
+      if (event.instant && event.instant.length > 0) {
+        return {
+          result: { status: "refining", items: event.instant },
+          dismissed: false,
+          activeIndex: -1,
+        };
+      }
       return {
-        result: { status: "loading", items: searchItems(state.result).filter((item) => matchesQuery(item, event.query)) },
+        result: {
+          status: "loading",
+          items: event.cached ?? searchItems(state.result).filter((item) => matchesQuery(item, event.query)),
+        },
         dismissed: false,
         activeIndex: -1,
       };
@@ -94,10 +116,11 @@ export function searchReducer(state: SearchState, event: SearchEvent): SearchSta
   }
 }
 
-/** Where Go leads: the highlighted row, then a typed owner/repo, then the first result. */
+/** Where Go leads: the highlighted row, then a typed owner/repo, then the first current result. */
 export function goTarget(state: SearchState, input: string): { owner: string; repo: string } | null {
   const items = searchItems(state.result);
-  return items[state.activeIndex] ?? parseInput(input) ?? (state.result.status === "results" ? items[0] ?? null : null);
+  const canOpenFirst = state.result.status === "results" || state.result.status === "refining";
+  return items[state.activeIndex] ?? parseInput(input) ?? (canOpenFirst ? items[0] ?? null : null);
 }
 
 function errorMessage(status?: number): string {
@@ -157,6 +180,24 @@ export function matchesQuery(item: SearchItem, q: string): boolean {
   return slug.includes(q) || item.repo.toLowerCase().includes(q) || item.owner.toLowerCase().includes(q);
 }
 
+/** Filter all session-cached items matching q so backspacing or refining reuses prior replies. */
+function cachedPrefixMatches(cache: Map<string, SearchItem[]>, current: SearchItem[], q: string): SearchItem[] {
+  const seen = new Set<string>();
+  const matches: SearchItem[] = [];
+  const add = (item: SearchItem) => {
+    if (!matchesQuery(item, q)) return;
+    const key = `${item.owner}/${item.repo}`.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    matches.push(item);
+  };
+  for (const item of current) add(item);
+  for (const list of cache.values()) {
+    for (const item of list) add(item);
+  }
+  return matches.slice(0, 8);
+}
+
 export function useRepoSearch(onNavigate: (owner: string, repo: string) => void) {
   const [input, setInput] = useState("");
   const [search, dispatch] = useReducer(searchReducer, initialSearch);
@@ -167,6 +208,24 @@ export function useRepoSearch(onNavigate: (owner: string, repo: string) => void)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const cacheRef = useRef<Map<string, SearchItem[]>>(new Map());
+  const warmedRef = useRef(false);
+
+  // Preload the compact popular-repos catalog once the homepage is idle so the
+  // first keystroke can answer locally in <5ms without slowing initial paint.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void preloadSearchIndex();
+    }, IDLE_INDEX_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  function warmBackendOnce() {
+    if (warmedRef.current) return;
+    warmedRef.current = true;
+    void preloadSearchIndex();
+    // Wake a cold Go container while the user starts typing.
+    void fetch("/health").catch(() => {});
+  }
 
   function cacheSet(query: string, items: SearchItem[]) {
     // Don't persist empty hits — the next attempt should ask the network again.
@@ -215,7 +274,7 @@ export function useRepoSearch(onNavigate: (owner: string, repo: string) => void)
     go();
   }
 
-  async function runSearch(query: string, ctrl: AbortController) {
+  async function runSearch(query: string, instant: SearchItem[], ctrl: AbortController) {
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: ctrl.signal });
       if (!res.ok) {
@@ -224,7 +283,8 @@ export function useRepoSearch(onNavigate: (owner: string, repo: string) => void)
       }
       const data = (await res.json()) as { items?: SearchItem[] };
       if (ctrl.signal.aborted) return;
-      const found = Array.isArray(data.items) ? data.items : [];
+      const live = Array.isArray(data.items) ? data.items : [];
+      const found = instant.length > 0 ? mergeSearchItems(live, instant, query) : live;
       cacheSet(query, found);
       dispatch({ type: "found", items: found });
     } catch {
@@ -242,15 +302,21 @@ export function useRepoSearch(onNavigate: (owner: string, repo: string) => void)
       dispatch({ type: "cleared" });
       return;
     }
-    dispatch({ type: "searching", query });
     const cached = cacheRef.current.get(query);
     if (cached) {
+      dispatch({ type: "searching", query });
       dispatch({ type: "found", items: cached });
       return;
     }
+    const localIndex = getLoadedSearchIndex();
+    const local = localIndex ? querySearchIndex(localIndex, query) : { items: [], hasExactMatch: false };
+    const fallback = local.items.length === 0 ? cachedPrefixMatches(cacheRef.current, searchItems(search.result), query) : undefined;
+    dispatch({ type: "searching", query, instant: local.items, cached: fallback });
+
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    searchTimer.current = setTimeout(() => void runSearch(query, ctrl), SEARCH_DEBOUNCE_MS);
+    const delay = local.items.length > 0 ? REFINE_DEBOUNCE_MS : SEARCH_DEBOUNCE_MS;
+    searchTimer.current = setTimeout(() => void runSearch(query, local.items, ctrl), delay);
   }
 
   useEffect(() => {
@@ -263,6 +329,7 @@ export function useRepoSearch(onNavigate: (owner: string, repo: string) => void)
 
   function handleFocus() {
     if (blurTimer.current) clearTimeout(blurTimer.current);
+    warmBackendOnce();
     if (search.result.status !== "idle") dispatch({ type: "reopened" });
   }
 

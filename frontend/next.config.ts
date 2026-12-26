@@ -11,6 +11,19 @@ const nextConfig: NextConfig = {
   experimental: {
     useTypeScriptCli: true,
   },
+  async headers() {
+    return [
+      {
+        source: "/search-index.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     // Local/dev proxy to the Go backend. /api/search is an App Router route
     // (BotID gate) — put the catch-all API proxy in afterFiles so check_fs

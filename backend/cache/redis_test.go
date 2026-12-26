@@ -284,3 +284,26 @@ func TestUnreachableRedisIsPausedAndL1KeepsServing(t *testing.T) {
 		t.Fatalf("L1 should still serve while Redis is paused, got %q %v", got, ok)
 	}
 }
+
+// Heavy release/README churn must not evict hot search entries from L1.
+func TestSearchL1IsolatedFromGeneralEviction(t *testing.T) {
+	c := &Cache{
+		softTTL:  time.Hour,
+		hardTTL:  HardTTL,
+		l1:       newL1(4),
+		searchL1: newL1(4),
+	}
+	ctx := context.Background()
+	searchKey := SearchKey("godot")
+	if err := StoreCached(ctx, c, searchKey, "godot-hit"); err != nil {
+		t.Fatalf("store search: %v", err)
+	}
+	for i := range 16 {
+		if err := StoreCached(ctx, c, ReleaseKey("owner", string(rune('a'+i))), "big-release"); err != nil {
+			t.Fatalf("store release %d: %v", i, err)
+		}
+	}
+	if got, ok := GetCached[string](ctx, c, searchKey); !ok || got != "godot-hit" {
+		t.Fatalf("search key evicted by release traffic: got %q ok=%v", got, ok)
+	}
+}

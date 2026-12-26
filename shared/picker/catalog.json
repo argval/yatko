@@ -22,8 +22,8 @@
     }
   },
   "architectures": {
-    "amd64": ["amd64", "x86_64", "x86-64", "x64", "win64", "intel"],
-    "arm64": ["arm64", "arm-64", "aarch64", "m1", "m2", "m3", "m4"],
+    "amd64": ["amd64", "x86_64", "x86-64", "x8664", "x64", "win64", "intel"],
+    "arm64": ["arm64", "arm-64", "aarch64", "m1", "m2", "m3", "m4", "apple silicon", "apple-silicon", "apple_silicon", "apple.silicon", "applesilicon"],
     "arm": ["armv7", "armv6", "armhf", "arm-", "arm32", "armel", "arm"],
     "386": ["i386", "i686", "x86_32", "386", "win32", "x86"],
     "riscv64": ["riscv64", "riscv"],

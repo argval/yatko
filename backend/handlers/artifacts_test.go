@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -155,7 +156,9 @@ func TestInspectionTimeoutKeepsFilenameFacts(t *testing.T) {
 	t.Setenv("UPSTASH_REDIS_URL", "")
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })
+	called := make(chan struct{}, 1)
 	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		called <- struct{}{}
 		<-r.Context().Done()
 		return nil, r.Context().Err()
 	})
@@ -165,6 +168,7 @@ func TestInspectionTimeoutKeepsFilenameFacts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	h.enrichArtifacts(ctx, assets)
+	<-called // the probe can outlive this test; it no longer reads DefaultTransport
 	if assets[0].Artifact.Status == "failed" {
 		t.Fatalf("timeout recorded as failed: %+v", assets[0].Artifact)
 	}
@@ -188,11 +192,14 @@ func TestCachedInspectionsDoNotSpendProbeBudget(t *testing.T) {
 	}
 	zw.Close()
 	payload := buf.Bytes()
+	var mu sync.Mutex // probes run in parallel
 	probed := map[string]bool{}
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })
 	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
 		probed[path.Base(r.URL.Path)] = true
+		mu.Unlock()
 		start, end := 0, len(payload)-1
 		fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end)
 		end = min(end, len(payload)-1)

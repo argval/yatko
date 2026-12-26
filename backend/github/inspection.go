@@ -79,47 +79,9 @@ func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (m ArtifactMe
 		note(&m, "", "inspection.skipped", "not an uploaded GitHub release download")
 		return m, nil
 	}
-	name := strings.ToLower(asset.Name)
-	var inspect func(*remoteFile, *ArtifactMetadata) error
-	switch {
-	case strings.HasSuffix(name, ".zip"):
-		inspect = inspectZIP
-	case strings.HasSuffix(name, ".apk"):
-		inspect = inspectAPK
-	case hasAnySuffix(name, ".tar.xz", ".txz"):
-		inspect = inspectXZTar
-	case hasAnySuffix(name, ".tar.zst", ".tzst"):
-		inspect = inspectZstdTar
-	case strings.HasSuffix(name, ".xz"):
-		inspect = inspectXZ
-	case strings.HasSuffix(name, ".zst"):
-		inspect = inspectZstd
-	case strings.HasSuffix(name, ".7z"):
-		inspect = inspect7z
-	case strings.HasSuffix(name, ".rpm"):
-		inspect = inspectRPM
-	case strings.HasSuffix(name, ".msi"):
-		inspect = inspectMSI
-	case strings.HasSuffix(name, ".dmg"):
-		inspect = inspectDMG
-	case strings.HasSuffix(name, ".exe"):
-		inspect = inspectEXE
-	case hasAnySuffix(name, ".tar.gz", ".tgz"):
-		inspect = tarInspector(func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) })
-	case hasAnySuffix(name, ".tar.bz2", ".tbz2", ".tbz"):
-		inspect = tarInspector(func(r io.Reader) (io.Reader, error) { return bzip2.NewReader(r), nil })
-	case strings.HasSuffix(name, ".tar"):
-		inspect = tarInspector(func(r io.Reader) (io.Reader, error) { return r, nil })
-	case strings.HasSuffix(name, ".gz"):
-		inspect = inspectGzip
-	case strings.HasSuffix(name, ".deb"):
-		inspect = inspectDeb
-	case strings.HasSuffix(name, ".appimage"):
-		inspect = inspectAppImage
-	case sniffable(name):
-		inspect = inspectBinary
-	default:
-		note(&m, "", "inspection.skipped", "unsupported format "+path.Ext(name))
+	inspect := inspectorFor(asset.Name)
+	if inspect == nil {
+		note(&m, "", "inspection.skipped", "unsupported format "+path.Ext(strings.ToLower(asset.Name)))
 		return m, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
@@ -145,6 +107,53 @@ func (c *Client) InspectArtifact(ctx context.Context, asset Asset) (m ArtifactMe
 		return m, err
 	}
 	return m, nil
+}
+
+// Inspectable reports whether InspectArtifact has a reader for this file name.
+func Inspectable(name string) bool { return inspectorFor(name) != nil }
+
+// inspectorFor picks the reader for a file name, or nil when none supports it.
+func inspectorFor(name string) func(*remoteFile, *ArtifactMetadata) error {
+	name = strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(name, ".zip"):
+		return inspectZIP
+	case strings.HasSuffix(name, ".apk"):
+		return inspectAPK
+	case hasAnySuffix(name, ".tar.xz", ".txz"):
+		return inspectXZTar
+	case hasAnySuffix(name, ".tar.zst", ".tzst"):
+		return inspectZstdTar
+	case strings.HasSuffix(name, ".xz"):
+		return inspectXZ
+	case strings.HasSuffix(name, ".zst"):
+		return inspectZstd
+	case strings.HasSuffix(name, ".7z"):
+		return inspect7z
+	case strings.HasSuffix(name, ".rpm"):
+		return inspectRPM
+	case strings.HasSuffix(name, ".msi"):
+		return inspectMSI
+	case strings.HasSuffix(name, ".dmg"):
+		return inspectDMG
+	case strings.HasSuffix(name, ".exe"):
+		return inspectEXE
+	case hasAnySuffix(name, ".tar.gz", ".tgz"):
+		return tarInspector(func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) })
+	case hasAnySuffix(name, ".tar.bz2", ".tbz2", ".tbz"):
+		return tarInspector(func(r io.Reader) (io.Reader, error) { return bzip2.NewReader(r), nil })
+	case strings.HasSuffix(name, ".tar"):
+		return tarInspector(func(r io.Reader) (io.Reader, error) { return r, nil })
+	case strings.HasSuffix(name, ".gz"):
+		return inspectGzip
+	case strings.HasSuffix(name, ".deb"):
+		return inspectDeb
+	case strings.HasSuffix(name, ".appimage"):
+		return inspectAppImage
+	case sniffable(name):
+		return inspectBinary
+	}
+	return nil
 }
 
 // releaseDownloadURL accepts only uploaded assets served from
@@ -307,7 +316,11 @@ func (f *remoteFile) get(off, n int64) (*http.Response, error) {
 	req.Header.Set("Accept", "application/octet-stream")
 	req.Header.Set("User-Agent", "Yatko/1.0")
 	// Download requests must not carry the GitHub API token.
-	return f.client.Do(req)
+	resp, err := f.client.Do(req)
+	if urlErr := (*url.Error)(nil); errors.As(err, &urlErr) {
+		err = urlErr.Err // drop the signed URL, so it cannot reach a log
+	}
+	return resp, err
 }
 
 func (f *remoteFile) fail(err error) error {

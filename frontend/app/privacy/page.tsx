@@ -1,30 +1,15 @@
-import type { Metadata } from "next";
 import { BackToYatko } from "@/components/back-to-yatko";
-import { GITHUB_REPO_URL, TWITTER_URL } from "@/lib/site";
+import { contentMetadata } from "@/components/content-page";
+import { CONTACT_EMAIL, GITHUB_REPO_URL, TWITTER_URL } from "@/lib/site";
 
-const title = "Privacy";
-const description =
-  "Privacy policy for Yatko (yatko.app) — what we collect, cache, and do not store when you use clean GitHub release download links.";
 const contactLink =
   "inline-flex min-h-11 items-center rounded-lg border border-border bg-surface px-3 font-medium text-foreground hover:bg-foreground/5 active:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: "/privacy" },
-  openGraph: {
-    title: "Privacy · Yatko",
-    description,
-    type: "website",
-    siteName: "Yatko",
-    url: "/privacy",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Privacy · Yatko",
-    description,
-  },
-};
+export const metadata = contentMetadata(
+  "Privacy",
+  "Privacy policy for Yatko (yatko.app) — what we collect, cache, and do not store when you use clean GitHub release download links.",
+  "/privacy",
+);
 
 export default function PrivacyPage() {
   return (
@@ -34,16 +19,19 @@ export default function PrivacyPage() {
         <article className="mx-auto max-w-xl space-y-8 text-sm leading-relaxed text-foreground/90">
           <div className="space-y-3">
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">Privacy</h1>
-            <p className="text-muted">Last updated <time dateTime="2026-11-18">November 18, 2026</time></p>
+            <p className="text-muted">Last updated <time dateTime="2026-12-26">December 26, 2026</time></p>
           </div>
 
           <section aria-labelledby="contact" className="flex flex-col gap-3 rounded-xl border border-border bg-surface/60 p-4">
             <h2 id="contact" className="text-base font-medium text-foreground">Contact and reporting</h2>
             <p>
               For download problems, include the Yatko link and your operating system.
-              Use X for privacy questions or requests.
+              For privacy questions or requests, email {CONTACT_EMAIL}.
             </p>
             <div className="flex flex-wrap gap-2">
+              <a href={`mailto:${CONTACT_EMAIL}`} className={contactLink}>
+                Email Yatko
+              </a>
               <a href={`${GITHUB_REPO_URL}/issues/new`} target="_blank" rel="noopener noreferrer" className={contactLink}>
                 Report a bug on GitHub
               </a>

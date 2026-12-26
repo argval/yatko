@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strconv"
 	"time"
@@ -62,6 +63,7 @@ func main() {
 	// raw socket address instead of Gin's default (trust X-Forwarded-For from
 	// anyone), which would let a client spoof its own rate-limit identity.
 	_ = r.SetTrustedProxies(nil)
+	r.NoRoute(handlers.NotFound)
 
 	// Frontend and backend are Vercel services sharing one origin, so only
 	// same-origin requests ever reach this API - no CORS policy needed.
@@ -125,7 +127,7 @@ func main() {
 	}
 
 	log.Printf("yatko backend starting on :%s", port)
-	if err := r.Run(":" + port); err != nil {
+	if err := http.ListenAndServe(":"+port, middleware.HeadAsGet(r)); err != nil {
 		log.Fatalf("server failed: %v", err)
 	}
 }

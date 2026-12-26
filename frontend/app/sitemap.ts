@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/lib/site";
+import { CONTENT_UPDATED, SITE_URL } from "@/lib/site";
 import { EXAMPLE_REPOS } from "@/lib/example-repos";
 
 /** Well-known repos with multi-platform binary releases. Gives crawlers a few
@@ -38,6 +38,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "yearly",
       priority: 0.3,
     },
+    ...["/about", "/contact", "/terms", "/guides/github-download-link"].map((path) => ({
+      url: `${SITE_URL}${path}`,
+      lastModified: CONTENT_UPDATED,
+      changeFrequency: "monthly" as const,
+      priority: 0.5,
+    })),
     {
       url: `${SITE_URL}/changelog`,
       changeFrequency: "monthly",

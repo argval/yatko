@@ -254,6 +254,12 @@ func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Pla
 	if len(candidates) > maxCandidates {
 		return prepared{}, fmt.Errorf("jev: %d candidates exceeds limit %d", len(candidates), maxCandidates)
 	}
+	// Checked before any call, so a huge release costs nothing and is not a
+	// service failure for the shared breaker.
+	describable := describableAssets(assets)
+	if len(describable) > maxDescribed {
+		return prepared{}, fmt.Errorf("jev: %d files exceeds limit %d", len(describable), maxDescribed)
+	}
 	for _, a := range candidates {
 		if a.Name == InsufficientOption {
 			return prepared{}, fmt.Errorf("jev: asset name %q collides with an outcome option", a.Name)
@@ -279,7 +285,7 @@ func (c *Client) prepare(repo string, assets []github.Asset, platform picker.Pla
 	if opts.ProductDescription != "" {
 		state["product"] = opts.ProductDescription
 	}
-	return prepared{repo: repo, state: state, candidates: candidates, describable: describableAssets(assets)}, nil
+	return prepared{repo: repo, state: state, candidates: candidates, describable: describable}, nil
 }
 
 // describableAssets is every real program in the release, whatever the visitor,
@@ -587,7 +593,8 @@ func gate(f fit, pChosen, pFit float64, tier int, arch picker.Arch, opts picker.
 // validChoice checks a Choice answer against the options we sent: every
 // option has a finite probability in [0, 1], they sum to 1, nothing extra is
 // returned, and the choice is the most probable option. Probabilities arrive
-// rounded to 2 decimals, so a near-tie choice (0.45 vs 0.46) is still valid.
+// rounded to 2 decimals: the sum may be off by 0.005 per option, and a near-tie
+// choice (0.45 vs 0.46) is still valid.
 func validChoice(a answer, options []string) error {
 	if a.Type != "choice" || !unit(a.Confidence) {
 		return errors.New("jev: malformed response: invalid choice type or confidence")
@@ -606,7 +613,7 @@ func validChoice(a answer, options []string) error {
 	}
 	p, ok := a.Probabilities[a.Choice]
 	switch {
-	case math.Abs(sum-1) > 0.02:
+	case math.Abs(sum-1) > max(0.02, 0.005*float64(len(options))):
 		return fmt.Errorf("jev: malformed response: probabilities sum to %.3f", sum)
 	case !ok:
 		return fmt.Errorf("jev: malformed response: choice %q was not offered", a.Choice)

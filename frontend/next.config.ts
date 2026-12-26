@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { withBotId } from "botid/next/config";
+import { REPO_ROUTE } from "./lib/repo-name";
 
 const backendURL = process.env.BACKEND_URL || "http://localhost:8080";
 
@@ -28,15 +29,16 @@ const nextConfig: NextConfig = {
         // serving the /p/:owner/:repo release page (URL bar stays as-is).
         // OG/Twitter image routes stay off /p/ so robots Disallow:/p/ does not
         // block unfurl image fetches for scrapers that honor the * rule.
+        // REPO_ROUTE keeps scanner paths away from the backend.
         {
-          source: "/:owner/:repo/opengraph-image",
+          source: `${REPO_ROUTE}/opengraph-image`,
           destination: "/p/:owner/:repo/opengraph-image",
         },
         {
-          source: "/:owner/:repo/twitter-image",
+          source: `${REPO_ROUTE}/twitter-image`,
           destination: "/p/:owner/:repo/twitter-image",
         },
-        { source: "/:owner/:repo", destination: "/p/:owner/:repo" },
+        { source: REPO_ROUTE, destination: "/p/:owner/:repo" },
       ],
       fallback: [],
     };

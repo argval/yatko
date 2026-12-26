@@ -61,4 +61,13 @@ func TestValidChoiceAllowsRoundingPerOption(t *testing.T) {
 			t.Errorf("%d options summing to %.2f: err=%v, want valid=%v", tc.n, tc.sum, err, tc.valid)
 		}
 	}
+	// Options at zero cannot have been rounded up, so they excuse no excess.
+	a, options := build(100, 1)
+	for _, o := range options {
+		a.Probabilities[o] = 0
+	}
+	a.Probabilities["file0"], a.Probabilities["file1"] = 0.75, 0.75
+	if validChoice(a, options) == nil {
+		t.Error("two options at 0.75 were accepted")
+	}
 }

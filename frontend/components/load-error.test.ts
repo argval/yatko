@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ReleaseError from "@/app/p/[owner]/[repo]/error";
 import { expect, test } from "bun:test";
 import { githubUrlForPath } from "./load-error";
 
@@ -10,4 +13,10 @@ test("falls back to GitHub for pages without a repo", () => {
   for (const path of ["/", "/privacy", "/p/", "/a_b/x", "/@evil/..%2F"]) {
     expect(githubUrlForPath(path)).toBe("https://github.com");
   }
+});
+
+test("the release error boundary offers recovery after a server failure", () => {
+  const html = renderToStaticMarkup(createElement(ReleaseError));
+  expect(html).toContain("Try again");
+  expect(html).toContain("Open GitHub");
 });

@@ -97,7 +97,7 @@ export function searchReducer(state: SearchState, event: SearchEvent): SearchSta
 /** Where Go leads: the highlighted row, then a typed owner/repo, then the first result. */
 export function goTarget(state: SearchState, input: string): { owner: string; repo: string } | null {
   const items = searchItems(state.result);
-  return items[state.activeIndex] ?? parseInput(input) ?? items[0] ?? null;
+  return items[state.activeIndex] ?? parseInput(input) ?? (state.result.status === "results" ? items[0] ?? null : null);
 }
 
 function errorMessage(status?: number): string {
@@ -143,7 +143,7 @@ export function normalizeSearchQuery(q: string) {
   return lower;
 }
 
-/** Mirrors backend search.FilterItems: slug vs bare. */
+/** Keep prior results only while they still match the typed query. */
 export function matchesQuery(item: SearchItem, q: string): boolean {
   const slash = q.indexOf("/");
   if (slash >= 0) {

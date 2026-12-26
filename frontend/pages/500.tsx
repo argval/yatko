@@ -3,9 +3,8 @@ import { LoadError } from "@/components/load-error";
 import { themeScript } from "@/lib/theme-script";
 
 /**
- * Static page for every HTTP 500. A release page that fails before it was ever
- * cached ends here, because app/error.tsx does not run for static generation.
- * The App Router has no way to customise this page.
+ * Static fallback for requests served by the Pages Router. App Router
+ * release pages can render the same card in their error boundary.
  */
 export default function ServerError() {
   return (

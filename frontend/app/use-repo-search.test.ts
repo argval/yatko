@@ -147,6 +147,13 @@ describe("searchReducer", () => {
     expect(goTarget(searchReducer(results, { type: "highlighted", index: 1 }), "acme/tool")).toBe(zod);
   });
 
+  test("Go never opens an earlier query automatically", () => {
+    const loading = run({ type: "found", items: [zed] }, { type: "searching", query: "ed" });
+    expect(goTarget(loading, "ed")).toBeNull();
+    expect(goTarget(searchReducer(loading, { type: "failed", message: "offline" }), "ed")).toBeNull();
+    expect(goTarget(searchReducer(loading, { type: "highlighted", index: 0 }), "ed")).toBe(zed);
+  });
+
   test("Go without a target asks for input", () => {
     expect(goTarget(initialSearch, "z")).toBeNull();
     expect(run({ type: "reopened" }).result).toEqual({ status: "idle", hint: true });

@@ -109,9 +109,17 @@ try {
     const response = await get(`${origin}/${path}`);
     assert.equal(response.status, status, `${path} status`);
     const html = await response.text();
-    assert.ok(html.includes(text), `${path} should render ${text}`);
+    // The App Router can send a 500 shell and render the retry card on hydration.
+    const errorShell = html.includes('id="__next_error__"');
+    if (status === 500 && errorShell) {
+      const fallback = await get(`${origin}/500`);
+      assert.equal(fallback.status, 500);
+      assert.ok((await fallback.text()).includes(text), "static 500 should show the retry card");
+    } else {
+      assert.ok(html.includes(text), `${path} should render ${text}`);
+    }
     assert.equal(html.includes(`data-yatko-release="${path}"`), hasRelease, `${path} release signal`);
-    assert.equal(/<meta name="robots" content="noindex"/.test(html), status === 404, `${path} noindex`);
+    assert.equal(/<meta name="robots" content="noindex"/.test(html), status === 404 || errorShell, `${path} noindex`);
     console.log(`Passed /${path}`);
   }
 
@@ -122,9 +130,15 @@ try {
   assert.equal(backendCalls, callsBefore, "impossible repos must not reach the backend");
   console.log("Passed scanner paths");
 
-  // After a restart without fetch cache the stored page counts as stale, so the
-  // next visit regenerates it. With the backend down it must stay as it was.
+  // Next 16.5 persists the generation time across restarts. Age only the
+  // smoke fixture so the next request must regenerate it during the outage.
   await stopFrontend();
+  const pages = new Bun.Glob(`.next/server/**/p/${owner}/healthy.meta`);
+  for await (const path of pages.scan({ cwd: frontendDir, absolute: true })) {
+    const meta = await Bun.file(path).json();
+    meta.routeCacheLastModified = Date.now() - 2 * 60 * 60 * 1000;
+    await Bun.write(path, JSON.stringify(meta));
+  }
   await rm(new URL("../.next/cache/fetch-cache", import.meta.url), { recursive: true, force: true });
   outage = true;
   origin = await startFrontend();

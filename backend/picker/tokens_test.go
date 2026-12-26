@@ -1,8 +1,11 @@
 package picker
 
 import (
+	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/argval/yatko/github"
 )
 
 func TestClassifyNumbersAreNotCPUs(t *testing.T) {
@@ -47,6 +50,23 @@ func TestClassifyProductNamesAreNotRoles(t *testing.T) {
 	} {
 		if f := Classify(tc.name); f.NonNative != tc.nonNative || f.Source != tc.source {
 			t.Errorf("%s: nonNative=%v source=%v, want %v %v", tc.name, f.NonNative, f.Source, tc.nonNative, tc.source)
+		}
+	}
+}
+
+// Evidence order is hashed into Jev's cache key, so it must not follow map order.
+func TestClassifyIsDeterministic(t *testing.T) {
+	for _, name := range []string{"bun-linux-aarch64-android.zip", "tool-x86_64-linux-musl-static.tar.gz", "tool-linux-gnu-static-x64.tar.gz"} {
+		want := DescribeAsset(github.Asset{Name: name})
+		for range 200 {
+			if got := DescribeAsset(github.Asset{Name: name}); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s: %+v, then %+v", name, want, got)
+			}
+		}
+	}
+	for name, want := range map[string]Libc{"tool-linux-gnu-static-x64.tar.gz": LibcStatic, "tool-linux-musl-static-x64.tar.gz": LibcMusl} {
+		if got := Classify(name).Libc; got != want {
+			t.Errorf("%s: libc = %q, want %q", name, got, want)
 		}
 	}
 }

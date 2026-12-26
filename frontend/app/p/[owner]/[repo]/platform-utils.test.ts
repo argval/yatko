@@ -68,6 +68,10 @@ describe("detectArchFromUA", () => {
     ).toBe("arm64");
   });
 
+  test("WOW64 is a 32-bit browser on 64-bit Windows", () => {
+    expect(detectArchFromUA("Mozilla/5.0 (Windows NT 10.0; WOW64; rv:115.0) Gecko/20100101 Firefox/115.0")).toBe("amd64");
+  });
+
   test("Macintosh Intel UA has no arch signal (Apple Silicon lie)", () => {
     expect(
       detectArchFromUA(

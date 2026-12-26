@@ -26,8 +26,6 @@ const (
 	// against one version, and an alias can move under us. JEV_MODEL overrides
 	// it to evaluate or adopt a new version.
 	Model = "jev-1.14.0"
-	// NoneOption lets Jev say no file fits instead of forcing a guess.
-	NoneOption = "none of these files"
 )
 
 // Client calls the TypeSafe System One endpoint.

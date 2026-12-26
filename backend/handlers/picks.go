@@ -55,6 +55,7 @@ var releasePickTargets = []struct {
 	{picker.Linux, picker.AMD64},
 	{picker.Linux, picker.ARM64},
 	{picker.Linux, picker.ARM},
+	{picker.Linux, picker.X86},
 	{picker.Linux, picker.UnknownArch},
 	{picker.Android, picker.ARM64},
 	{picker.Android, picker.ARM},
